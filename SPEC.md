@@ -1,0 +1,108 @@
+# Simple Hub – Spezifikation
+
+## Ziel
+
+Ein Launcher, mit dem man alle „Simple“-Apps von Michi auf jedem Windows-PC mit einem
+PowerShell-Einzeiler installiert, aktualisiert und entfernt. Kein Admin, kein Konto, kostenlos.
+
+## Nicht-Ziele
+
+- Keine grafische Oberfläche (nur Terminal, plus kleine Pfeiltasten-Auswahl).
+- Keine Apps für alle Benutzer / Program Files. Apps, die Admin brauchen, kommen nicht in den Katalog.
+- Kein eigener Server: Hosting nur über GitHub (Repo + Releases).
+- Kein Code-Signing (die Apps sind unsigniert; Schutz kommt über HTTPS + SHA-256).
+
+## Bausteine
+
+| Datei | Aufgabe |
+|---|---|
+| `install.ps1` | Einstieg für `irm … \| iex`. Kurz, nur ASCII. Lädt Katalog, lädt `simple.ps1`, prüft SHA-256, legt Dateien ab, trägt `bin` in den Benutzer-PATH ein. |
+| `simple.ps1` | Der eigentliche Befehl. UTF-8 **mit BOM**. Läuft in PowerShell 5.1 und 7. |
+| `catalog.json` | Liste der Apps + Version/URL/SHA-256 von `simple.ps1` selbst. Liegt im Repo (`main`), wird über `raw.githubusercontent.com` geladen. |
+| `tools/release.ps1` | Trägt neue Versionen in den Katalog ein, zeigt `gh`-Befehle. Lädt nichts hoch. |
+| `tools/local-test.ps1`, `tools/serve.ps1` | Kompletter Test ohne GitHub über `http://localhost:8765`. |
+
+## Ablauf Installation (install.ps1)
+
+1. Katalog laden (`SIMPLE_HUB_CATALOG` oder Standard-URL).
+2. `hub.url` laden, SHA-256 mit `hub.sha256` vergleichen. Abweichung → Abbruch, nichts geschrieben.
+3. `%LOCALAPPDATA%\SimpleHub\simple.ps1` + `bin\simple.cmd` schreiben.
+4. Benutzer-PATH (`HKCU\Environment\Path`, Typ `REG_EXPAND_SZ` bleibt erhalten) um `bin` ergänzen,
+   Windows per `WM_SETTINGCHANGE` benachrichtigen, aktuelle Sitzung sofort ergänzen.
+5. Bei eigenem Katalog (`SIMPLE_HUB_CATALOG`) wird die URL in `config.json` gemerkt.
+
+`simple.cmd`: `@powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\simple.ps1" %* & exit /b`
+(`simple uninstall hub` löscht `bin` erst 2 s nach dem Ende, weil cmd die laufende .cmd sonst vermisst).
+
+## Katalog (schema 1)
+
+```json
+{
+  "schema": 1,
+  "hub": { "version": "0.1.0", "url": "https://…/simple.ps1", "sha256": "…" },
+  "apps": [
+    {
+      "id": "upload",                       // kurzer Name für die Befehle
+      "name": "Simple Upload",
+      "description": "…",
+      "status": "available",                // oder "soon" (sichtbar, nicht installierbar)
+      "version": "0.1.0",
+      "note": "Beta – …",                   // optional, gelb in Liste/Info/Install
+      "installer": {
+        "type": "nsis",                     // nsis | inno | msi | zip
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/upload-v0.1.0/simple-upload-0.1.0-setup.exe",
+        "sha256": "…",                      // Pflicht, 64 Hex-Zeichen
+        "size": 2863803,                    // Bytes; Download bricht ab, wenn deutlich größer
+        "silentArgs": ["/S"]                // optional, sonst Standard je Art
+      },
+      "detect": { "displayName": "Simple Upload" },  // exakter Name unter …\Uninstall, oder { "key": "{AppId}_is1" }
+      "uninstallArgs": ["/S"],              // optional
+      "launch": "SimpleAirPlay.exe"         // nur bei zip: Startmenü-Verknüpfung
+    }
+  ]
+}
+```
+
+Standard-Argumente: nsis `/S` · inno `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER` ·
+msi `msiexec /i … /qn /norestart ALLUSERS=2 MSIINSTALLPERUSER=1` · zip: Entpacken nach
+`%LOCALAPPDATA%\SimpleHub\apps\<id>` + Startmenü-Verknüpfung.
+
+Release-Tags: `hub-v<version>`, `<id>-v<version>` (z. B. `upload-v0.1.0`). Asset-Namen ohne
+Leerzeichen (`simple-upload-0.1.0-setup.exe`), weil GitHub Leerzeichen umbenennt.
+
+## Befehle
+
+`simple` (Pfeiltasten-Auswahl, nur wenn ein echtes Terminal da ist, sonst Hilfe) · `list` ·
+`install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `help` · `version`.
+
+Erkennung „installiert“: Registry-Eintrag mit passendem `DisplayName` (HKCU, zur Info auch HKLM);
+bei zip: `apps\<id>\simple-hub.json`. Version = `DisplayVersion`.
+Entfernen: `QuietUninstallString` oder `UninstallString` + stille Argumente; danach warten, bis der
+Registry-Eintrag weg ist (NSIS-Uninstaller kopieren sich nach %TEMP% und laufen dort weiter).
+Für alle Benutzer installierte Apps (HKLM) werden nicht angefasst.
+
+## Sicherheit
+
+- Nur `https://` (http nur für `localhost`/`127.0.0.1` beim Testen), auch nach Umleitungen geprüft.
+- Jede Datei (Installer und `simple.ps1` selbst) wird vor dem Ausführen per SHA-256 gegen den Katalog
+  geprüft. Fehlt die Prüfsumme, wird nicht installiert.
+- Download-Größe begrenzt auf Katalog-Größe + 1 MB.
+- ZIP-Entpacken über .NET `ZipFile` (blockt Pfade außerhalb des Zielordners), Startpfad wird geprüft.
+- Kein Admin, kein Token im Code. Vertrauensanker: HTTPS zu GitHub + Michis Repo.
+
+## Darstellung
+
+Ruhig: Text grau, Namen weiß, Nebensachen dunkelgrau, ein Akzent (Cyan), grün = erledigt, rot = Fehler.
+Symbole ✓ × ● ○ · ↑ › und ein dünner Balken `━━━──` in modernen Terminals (Windows Terminal, VS Code);
+im alten Konsolenfenster Ersatzzeichen (√, █░), die jede Schrift hat. Spinner beim Installieren,
+Fortschrittsbalken mit Prozent und MB beim Laden. Keine Emojis, keine Banner.
+
+## Offene Punkte
+
+- **Simple AirPlay (entschieden 2026-12-10):** die neue .NET-9-Version aus
+  `Projekte\KI-Projekte\Apps und Tools\simple airplay`. Inno-Setup auf `PrivilegesRequired=lowest`
+  umgestellt (Version 1.0.1, Firewall-Regeln nur noch mit `/ALLUSERS` als Admin; sonst fragt Windows
+  beim ersten Start). Im Katalog als „Beta“, weil nie mit echtem iPhone getestet.
+- **Simple Audio:** fürs Erste weggelassen (Michi).
+- **Simple Keys:** im Katalog als „bald“, wird gerade neu in Rust gebaut.
+- PowerShell 7 ist auf diesem PC nicht installiert → bisher nur mit 5.1 getestet.

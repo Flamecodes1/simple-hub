@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "hub": {
+    "version": "0.1.0",
+    "url": "https://github.com/Flamecodes1/simple-hub/releases/download/hub-v0.1.0/simple.ps1",
+    "sha256": "7d965b6c3c5992655ca9e07435f7c41906eebef5f3cdf3c7520d97d915d3c47f"
+  },
+  "apps": [
+    {
+      "id": "upload",
+      "name": "Simple Upload",
+      "description": "Dateien mit der Clique teilen. Löschen sich nach der eingestellten Zeit selbst.",
+      "status": "available",
+      "version": "0.1.0",
+      "installer": {
+        "type": "nsis",
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/upload-v0.1.0/simple-upload-0.1.0-setup.exe",
+        "sha256": "1cbbdddee0f6eb5e71582105d1f4da85cc6481510a8b938a968d760535d8da85",
+        "size": 2863803,
+        "silentArgs": [
+          "/S"
+        ]
+      },
+      "detect": {
+        "displayName": "Simple Upload"
+      }
+    },
+    {
+      "id": "browser",
+      "name": "Simple Browser",
+      "description": "Privater Browser ohne Werbung und Tracking – auch YouTube ohne Werbung.",
+      "status": "available",
+      "version": "0.1.0",
+      "installer": {
+        "type": "nsis",
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/browser-v0.1.0/simple-browser-0.1.0-setup.exe",
+        "sha256": "86913ac25151451e4ca643ddda1defcf3e2c9d51754738366948ff9a0150a3b7",
+        "size": 4001103,
+        "silentArgs": [
+          "/S"
+        ]
+      },
+      "detect": {
+        "displayName": "Simple"
+      }
+    },
+    {
+      "id": "airplay",
+      "name": "Simple AirPlay",
+      "description": "iPhone-Bildschirm und Musik per AirPlay auf den PC.",
+      "status": "available",
+      "version": "1.0.1",
+      "note": "Beta – noch nicht mit einem echten iPhone getestet",
+      "installer": {
+        "type": "inno",
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/airplay-v1.0.1/simple-airplay-1.0.1-setup.exe",
+        "sha256": "11695e7124ece4f31ee3cf276523a5a849cb97a921eb701c3f71b6aadb946702",
+        "size": 77099812,
+        "silentArgs": [
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART",
+          "/SP-",
+          "/CURRENTUSER"
+        ]
+      },
+      "detect": {
+        "key": "{7C2E9A64-2C1D-4E8A-9E77-5B1A7D3F0C11}_is1"
+      }
+    },
+    {
+      "id": "keys",
+      "name": "Simple Keys",
+      "description": "Kommt bald.",
+      "status": "soon",
+      "version": null,
+      "installer": null
+    }
+  ]
+}

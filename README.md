@@ -1,0 +1,76 @@
+# Simple Hub
+
+Alle Simple-Apps mit **einem** Befehl installieren – auf jedem Windows-PC, ohne Admin-Rechte.
+
+```powershell
+irm https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/install.ps1 | iex
+```
+
+Das in PowerShell einfügen (Windows 10/11, PowerShell 5.1 oder 7). Danach gibt es den Befehl `simple`.
+
+Wer vorher sehen will, was das Skript tut: `irm …/install.ps1` ohne `| iex` zeigt es nur an.
+Es ist kurz und hat Kommentare.
+
+## Benutzen
+
+Danach gibt es im Terminal den Befehl `simple`:
+
+| Befehl | Was passiert |
+|---|---|
+| `simple` | Auswahl mit Pfeiltasten: Enter installiert, Entf entfernt, q beendet |
+| `simple list` | alle Apps, mit ● installiert / ○ nicht installiert / · kommt bald |
+| `simple install upload` | Simple Upload laden, prüfen und still installieren |
+| `simple install upload --force` | neu installieren (reparieren) |
+| `simple update` | alle installierten Apps + Simple Hub selbst aktualisieren |
+| `simple update browser` | nur eine App aktualisieren |
+| `simple uninstall browser` | App entfernen |
+| `simple info upload` | Version, Größe, Prüfsumme, Quelle |
+| `simple uninstall hub` | Simple Hub selbst entfernen (Apps bleiben) |
+
+App-Namen: `upload`, `browser`, `airplay` (Beta), später `keys`. „Simple Upload“ geht auch.
+
+## Ist das sicher?
+
+- **Nur HTTPS.** Andere Adressen werden blockiert, auch bei Umleitungen.
+- **Jede Datei wird geprüft**, bevor sie startet: Ihr SHA-256-Fingerabdruck muss genau zu dem im
+  Katalog passen. Passt er nicht, wird die Datei gelöscht und nichts ausgeführt.
+- **Keine Admin-Rechte.** Alles landet in deinem Benutzerordner (`%LOCALAPPDATA%`), der Befehl
+  `simple` wird nur in *deinen* PATH eingetragen.
+- Keine Passwörter oder Tokens im Code.
+
+## Wo liegt was?
+
+| Was | Wo |
+|---|---|
+| der Befehl | `%LOCALAPPDATA%\SimpleHub\bin\simple.cmd` (startet `simple.ps1`) |
+| das Programm | `%LOCALAPPDATA%\SimpleHub\simple.ps1` |
+| die Apps | jeweils eigener Ordner unter `%LOCALAPPDATA%` (z. B. `Simple Upload`) |
+| der Katalog | `catalog.json` hier im Repo (online über GitHub) |
+| die Installer | GitHub Releases in diesem Repo |
+
+## Für Michi: neue App-Version online stellen
+
+1. App wie gewohnt bauen (z. B. `npm run tauri build`).
+2. Hier im Ordner:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -App upload -Version 0.2.0 -File "C:\…\Simple Upload_0.2.0_x64-setup.exe"
+   ```
+   Das kopiert den Installer nach `dist\`, berechnet die Prüfsumme und trägt alles in
+   `catalog.json` ein. Es lädt **nichts** hoch, sondern zeigt die Befehle dafür.
+3. Die angezeigten Befehle ausführen: erst `gh release create …`, dann `catalog.json` committen
+   und pushen. Ab dann bekommt jeder mit `simple update` die neue Version.
+
+Neue Version von Simple Hub selbst: oben in `simple.ps1` `$HubVersion` erhöhen, dann
+`tools\release.ps1 -Hub`.
+
+## Lokal testen (ohne GitHub)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\local-test.ps1   # baut .local\
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\serve.ps1        # Testserver, Fenster offen lassen
+```
+In einem zweiten Fenster:
+```powershell
+$env:SIMPLE_HUB_CATALOG = 'http://localhost:8765/catalog.json'; irm http://localhost:8765/install.ps1 | iex
+```
+Danach zeigt `simple` auf den Testserver. Zurück: `simple uninstall hub` und normal neu installieren.
