@@ -11,7 +11,7 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.1'
+$HubVersion     = '0.1.2'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
 $HubHome        = if ($env:SIMPLE_HUB_HOME) { $env:SIMPLE_HUB_HOME } else { Join-Path $env:LOCALAPPDATA 'SimpleHub' }
 $Argv           = @($args)
@@ -862,27 +862,14 @@ function Render-Intro($St, [double]$T) {
             $cA = $w[3]; $cf = $a / 0.9; $ar = ($cA -shr 16) -band 255; $ag = ($cA -shr 8) -band 255; $ab = $cA -band 255; $Co[$idx] = ([int]($ar + (((0x101010 -shr 16) -band 255) - $ar) * $cf) -shl 16) -bor ([int]($ag + (((0x101010 -shr 8) -band 255) - $ag) * $cf) -shl 8) -bor [int]($ab + ((0x101010 -band 255) - $ab) * $cf)
         }
     }
-    # Unterzeile
-    $tag = $null; $tagRow = -1; $tagC = 0
-    if ($T -ge 3.25) {
-        $tag = 'alle Simple-Apps ' + [char]0x00B7 + ' ein Befehl'
-        $tagRow = [int][Math]::Floor((9 + $offI) / 2) + 1
-        $tagC = Mix-Rgb 0x0C0C0C 0x8A8794 ([Math]::Min(1.0, ($T - 3.25) / 0.35))
-    }
-    Format-Canvas $St $Ch $Co $Px $tag $tagRow $tagC
+    Format-Canvas $St $Ch $Co $Px
 }
 
-function Format-Canvas($St, [char[]]$Ch, [int[]]$Co, [int[]]$Px, $Tag, $TagRow, $TagC) {
+function Format-Canvas($St, [char[]]$Ch, [int[]]$Co, [int[]]$Px) {
     $E = [char]27; $cols = $St.Cols; $rows = $St.Rows
     $sb = New-Object System.Text.StringBuilder (($cols * $rows) * 8)
     for ($row = 0; $row -lt $rows; $row++) {
         $lastF = -2; $lastB = -2
-        if ($Tag -and $row -eq $TagRow) {
-            $sp = ' ' * $St.TextX
-            [void]$sb.Append($sp).Append("$E[38;2;$(($TagC -shr 16) -band 255);$(($TagC -shr 8) -band 255);$($TagC -band 255)m").Append($Tag).Append("$E[0m$E[K")
-            if ($row -lt $rows - 1) { [void]$sb.Append("`n") }
-            continue
-        }
         for ($col = 0; $col -lt $cols; $col++) {
             $top = $Px[(2 * $row) * $cols + $col]; $bot = $Px[(2 * $row + 1) * $cols + $col]
             $fg = -1; $bg = -1; $chr = ' '
@@ -928,8 +915,8 @@ function Show-Intro([bool]$Force) {
             $spent = $sw.ElapsedMilliseconds - $f0
             if ($spent -lt 16) { Start-Sleep -Milliseconds (16 - $spent) }
         }
-        # Endbild: nur Schriftzug + Unterzeile behalten, Rest leeren
-        Write-Host "$E[6B`r$E[J$E[?25h" -NoNewline
+        # Endbild: nur den Schriftzug behalten, Rest leeren
+        Write-Host "$E[5B`r$E[J$E[?25h" -NoNewline
         Write-Host ''
     } finally {
         Write-Host "$E[0m$E[?25h" -NoNewline

@@ -16,7 +16,7 @@ PowerShell-Einzeiler installiert, aktualisiert und entfernt. Kein Admin, kein Ko
 
 | Datei | Aufgabe |
 |---|---|
-| `install.ps1` | Einstieg für `irm … \| iex`. Kurz, nur ASCII. Lädt Katalog, lädt `simple.ps1`, prüft SHA-256, legt Dateien ab, trägt `bin` in den Benutzer-PATH ein. |
+| `install.ps1` | Einstieg für `irm https://flamecodes1.github.io \| iex` (die Seite lädt nur diese Datei). Kurz, nur ASCII. Lädt Katalog, lädt `simple.ps1`, prüft SHA-256, legt Dateien ab, trägt `bin` in den Benutzer-PATH ein. |
 | `simple.ps1` | Der eigentliche Befehl. UTF-8 **mit BOM**. Läuft in PowerShell 5.1 und 7. |
 | `catalog.json` | Liste der Apps + Version/URL/SHA-256 von `simple.ps1` selbst. Liegt im Repo (`main`), wird über `raw.githubusercontent.com` geladen. |
 | `tools/release.ps1` | Trägt neue Versionen in den Katalog ein, zeigt `gh`-Befehle. Lädt nichts hoch. |
@@ -77,7 +77,7 @@ Leerzeichen (`simple-upload-0.1.0-setup.exe`), weil GitHub Leerzeichen umbenennt
 
 Startanimation (ab 0.1.1): vor der Auswahl, wenn `simple` allein eingegeben wird. Blüte (ASCII,
 Truecolor) blüht auf, zerfällt in Partikel, die zum Schriftzug „Simple Hub“ (Halbblock-Pixel,
-Verlauf rosé → lavendel → himmelblau) fliegen; Unterzeile „alle Simple-Apps · ein Befehl“.
+Verlauf rosé → lavendel → himmelblau) fliegen. Keine Unterzeile (Michi: nur der Schriftzug).
 ≈ 3,7 s, jede Taste überspringt. Nur wenn interaktiv, Windows Terminal/VS Code (`WT_SESSION`,
 `TERM_PROGRAM` oder `SIMPLE_HUB_UNICODE`), VT-fähig und Fenster ≥ 74×20.
 `SIMPLE_HUB_NO_INTRO` schaltet sie ab (`simple intro` zeigt sie trotzdem).

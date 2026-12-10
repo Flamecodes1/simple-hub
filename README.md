@@ -3,10 +3,14 @@
 Alle Simple-Apps mit **einem** Befehl installieren – auf jedem Windows-PC, ohne Admin-Rechte.
 
 ```powershell
-irm https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/install.ps1 | iex
+irm https://flamecodes1.github.io | iex
 ```
 
-Das in PowerShell einfügen (Windows 10/11, PowerShell 5.1 oder 7). Danach gibt es den Befehl `simple`.
+Das in PowerShell eintippen (Windows 10/11, PowerShell 5.1 oder 7). Danach gibt es den Befehl `simple`.
+
+Die kurze Adresse lädt nur das Installationsskript aus diesem Repo (siehe
+[flamecodes1.github.io](https://github.com/Flamecodes1/Flamecodes1.github.io)). Ausführlich geht auch:
+`irm https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/install.ps1 | iex`
 
 Wer vorher sehen will, was das Skript tut: `irm …/install.ps1` ohne `| iex` zeigt es nur an.
 Es ist kurz und hat Kommentare.

@@ -1,6 +1,7 @@
 # Simple Hub - Installer
 #
-#   irm https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/install.ps1 | iex
+#   irm https://flamecodes1.github.io | iex
+#   (lang: irm https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/install.ps1 | iex)
 #
 # Installiert den Befehl "simple" fuer DICH (nicht fuer alle Benutzer). Keine Admin-Rechte.
 # Was dieses Skript tut - und sonst nichts:

@@ -1,6 +1,8 @@
 # Simple Hub – Kontext für Claude
 
-Launcher für Michis „Simple“-Apps: `irm …/install.ps1 | iex` installiert den Befehl `simple`.
+Launcher für Michis „Simple“-Apps: `irm https://flamecodes1.github.io | iex` installiert den Befehl `simple`.
+Die kurze Adresse ist das Repo `Flamecodes1/Flamecodes1.github.io` (lokal `C:\Users\fritz\Projects\flamecodes1.github.io`):
+seine `index.html` ist ein PowerShell-Einzeiler, der `install.ps1` von hier lädt – keine HTML-Tags hineinschreiben.
 Details: [SPEC.md](SPEC.md). Bedienung + Release-Ablauf: [README.md](README.md).
 
 Michi hat keine Programmiererfahrung: auf Deutsch antworten, einfach erklären.
