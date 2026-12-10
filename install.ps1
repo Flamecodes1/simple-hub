@@ -73,6 +73,7 @@
         Write-Host "  $ok " -ForegroundColor Green -NoNewline
         Write-Host "Installiert  $hubHome" -ForegroundColor Gray
         Write-Host ''
+        & (Join-Path $bin 'simple.cmd') welcome   # kurze Begruessung (Startanimation), nur im echten Fenster
         Write-Host '  Fertig. Tippe jetzt:  ' -ForegroundColor Gray -NoNewline
         Write-Host 'simple' -ForegroundColor Cyan
         Write-Host ''

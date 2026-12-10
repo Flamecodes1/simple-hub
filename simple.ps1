@@ -11,7 +11,7 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.2'
+$HubVersion     = '0.1.3'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
 $HubHome        = if ($env:SIMPLE_HUB_HOME) { $env:SIMPLE_HUB_HOME } else { Join-Path $env:LOCALAPPDATA 'SimpleHub' }
 $Argv           = @($args)
@@ -892,7 +892,8 @@ function Format-Canvas($St, [char[]]$Ch, [int[]]$Co, [int[]]$Px) {
 }
 
 function Show-Intro([bool]$Force) {
-    if (($env:SIMPLE_HUB_NO_INTRO -and -not $Force) -or -not $Interactive -or -not $Rich) { return $false }
+    # Läuft in jedem Fenster, das Farbcodes kann (Windows Terminal und das klassische Fenster ab Windows 10)
+    if (($env:SIMPLE_HUB_NO_INTRO -and -not $Force) -or -not $Interactive) { return $false }
     try { if (-not $Host.UI.SupportsVirtualTerminal) { return $false }; $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch { return $false }
     if ($w -lt 74 -or $h -lt 20) { return $false }
     $E = [char]27
@@ -933,8 +934,9 @@ function Invoke-Main([string[]]$A) {
     $rest = if ($A.Count -gt 1) { ($A[1..($A.Count - 1)]) -join ' ' } else { '' }
     switch -Regex ($cmd) {
         '^$'                          { if ($Interactive) { Invoke-Picker (Show-Intro $false) } else { Show-Help }; break }
+        '^welcome$'                   { [void](Show-Intro $false); break }   # nach der Installation, still
         '^intro$' {
-            if (-not (Show-Intro $true)) { Say ''; Say '  Die Startanimation läuft nur in Windows Terminal (mind. 74 Zeichen breit).' DarkGray; Say '' }
+            if (-not (Show-Intro $true)) { Say ''; Say '  Die Startanimation braucht ein Fenster mit Farben, mind. 74 x 20 Zeichen groß.' DarkGray; Say '' }
             break
         }
         '^(list|ls)$'                 { Show-List; break }

@@ -78,8 +78,9 @@ Leerzeichen (`simple-upload-0.1.0-setup.exe`), weil GitHub Leerzeichen umbenennt
 Startanimation (ab 0.1.1): vor der Auswahl, wenn `simple` allein eingegeben wird. Blüte (ASCII,
 Truecolor) blüht auf, zerfällt in Partikel, die zum Schriftzug „Simple Hub“ (Halbblock-Pixel,
 Verlauf rosé → lavendel → himmelblau) fliegen. Keine Unterzeile (Michi: nur der Schriftzug).
-≈ 3,7 s, jede Taste überspringt. Nur wenn interaktiv, Windows Terminal/VS Code (`WT_SESSION`,
-`TERM_PROGRAM` oder `SIMPLE_HUB_UNICODE`), VT-fähig und Fenster ≥ 74×20.
+≈ 3,7 s, jede Taste überspringt. Nur wenn interaktiv, VT-fähig (`$Host.UI.SupportsVirtualTerminal`,
+auch das klassische Fenster ab Windows 10 – es rundet Truecolor auf 16 Farben) und Fenster ≥ 74×20.
+Ab 0.1.3 auch direkt nach der Installation: `install.ps1` ruft `simple welcome` auf (still, kein Hinweis).
 `SIMPLE_HUB_NO_INTRO` schaltet sie ab (`simple intro` zeigt sie trotzdem).
 
 Erkennung „installiert“: Registry-Eintrag mit passendem `DisplayName` (HKCU, zur Info auch HKLM);

@@ -34,8 +34,9 @@ Danach gibt es im Terminal den Befehl `simple`:
 
 App-Namen: `upload`, `browser`, `airplay` (Beta), später `keys`. „Simple Upload“ geht auch.
 
-Die Startanimation läuft nur in Windows Terminal (Standard unter Windows 11) und dauert knapp
-4 Sekunden; jede Taste überspringt sie. Ganz ausschalten: `$env:SIMPLE_HUB_NO_INTRO = '1'`
+Die Startanimation kommt direkt nach der Installation und bei jedem `simple`. Sie läuft in Windows
+Terminal und im klassischen PowerShell-Fenster (dort mit gröberen Farben), dauert knapp 4 Sekunden;
+jede Taste überspringt sie. Ganz ausschalten: `$env:SIMPLE_HUB_NO_INTRO = '1'`
 (dauerhaft: als Benutzer-Umgebungsvariable setzen).
 
 ## Ist das sicher?
