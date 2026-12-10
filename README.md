@@ -17,7 +17,8 @@ Danach gibt es im Terminal den Befehl `simple`:
 
 | Befehl | Was passiert |
 |---|---|
-| `simple` | Auswahl mit Pfeiltasten: Enter installiert, Entf entfernt, q beendet |
+| `simple` | kurze Startanimation (Blüte → „Simple Hub“), dann Auswahl mit Pfeiltasten: Enter installiert, Entf entfernt, q beendet |
+| `simple intro` | Startanimation nochmal ansehen |
 | `simple list` | alle Apps, mit ● installiert / ○ nicht installiert / · kommt bald |
 | `simple install upload` | Simple Upload laden, prüfen und still installieren |
 | `simple install upload --force` | neu installieren (reparieren) |
@@ -28,6 +29,10 @@ Danach gibt es im Terminal den Befehl `simple`:
 | `simple uninstall hub` | Simple Hub selbst entfernen (Apps bleiben) |
 
 App-Namen: `upload`, `browser`, `airplay` (Beta), später `keys`. „Simple Upload“ geht auch.
+
+Die Startanimation läuft nur in Windows Terminal (Standard unter Windows 11) und dauert knapp
+4 Sekunden; jede Taste überspringt sie. Ganz ausschalten: `$env:SIMPLE_HUB_NO_INTRO = '1'`
+(dauerhaft: als Benutzer-Umgebungsvariable setzen).
 
 ## Ist das sicher?
 

@@ -73,7 +73,14 @@ Leerzeichen (`simple-upload-0.1.0-setup.exe`), weil GitHub Leerzeichen umbenennt
 ## Befehle
 
 `simple` (Pfeiltasten-Auswahl, nur wenn ein echtes Terminal da ist, sonst Hilfe) · `list` ·
-`install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `help` · `version`.
+`install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `help` · `version` · `intro`.
+
+Startanimation (ab 0.1.1): vor der Auswahl, wenn `simple` allein eingegeben wird. Blüte (ASCII,
+Truecolor) blüht auf, zerfällt in Partikel, die zum Schriftzug „Simple Hub“ (Halbblock-Pixel,
+Verlauf rosé → lavendel → himmelblau) fliegen; Unterzeile „alle Simple-Apps · ein Befehl“.
+≈ 3,7 s, jede Taste überspringt. Nur wenn interaktiv, Windows Terminal/VS Code (`WT_SESSION`,
+`TERM_PROGRAM` oder `SIMPLE_HUB_UNICODE`), VT-fähig und Fenster ≥ 74×20.
+`SIMPLE_HUB_NO_INTRO` schaltet sie ab (`simple intro` zeigt sie trotzdem).
 
 Erkennung „installiert“: Registry-Eintrag mit passendem `DisplayName` (HKCU, zur Info auch HKLM);
 bei zip: `apps\<id>\simple-hub.json`. Version = `DisplayVersion`.

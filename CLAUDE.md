@@ -30,6 +30,13 @@ Michi hat keine Programmiererfahrung: auf Deutsch antworten, einfach erklären.
   `detect.key` = `{AppId}_is1` nehmen. Auf Michis PC gibt es denselben Schlüssel zusätzlich in HKLM
   (alte Admin-Installation 1.0.0); der Hub sucht zuerst in HKCU und wartet beim Entfernen auf genau
   den Schlüssel, den er entfernt.
+- `simple.ps1` läuft mit `Set-StrictMode`: jede Variable vor dem ersten Lesen setzen (auch im Intro).
+- Startanimation: in Schleifen pro Zeichen keine eigenen Funktionen aufrufen (PS 5.1: ~20–50 µs pro
+  Aufruf) – Farben direkt im Code mischen. Ziel ≤ 16 ms pro Bild. Variablen-Namen beachten: `$b` und
+  `$B` sind dieselbe Variable.
+- `read_terminal` zeigt bei Animationen alte Bilder übereinander (es protokolliert, statt den
+  Bildschirm nachzubauen). Echtes Endbild prüfen: Ausgabe in eine Datei schreiben und mit `pyte`
+  nachspielen.
 - Tests aus Claude Desktop: Bash-Prozesse laufen virtualisiert (%LOCALAPPDATA%/HKCU sind dort eine
   Privatkopie). Echte Installations-Tests über ein Terminal-Tab (`run_in_terminal`) machen.
   Für schnelle Tests ohne echte Installation: `SIMPLE_HUB_HOME` auf einen Temp-Ordner setzen und

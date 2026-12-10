@@ -11,7 +11,7 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.0'
+$HubVersion     = '0.1.1'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
 $HubHome        = if ($env:SIMPLE_HUB_HOME) { $env:SIMPLE_HUB_HOME } else { Join-Path $env:LOCALAPPDATA 'SimpleHub' }
 $Argv           = @($args)
@@ -590,7 +590,8 @@ function Show-Help {
         @('simple update [app]', 'Updates holen (ohne App: alle + Simple Hub)'),
         @('simple uninstall <app>', 'App entfernen'),
         @('simple info <app>', 'Details zu einer App'),
-        @('simple uninstall hub', 'Simple Hub selbst entfernen')
+        @('simple uninstall hub', 'Simple Hub selbst entfernen'),
+        @('simple intro', 'Startanimation nochmal zeigen')
     )
     foreach ($r in $rows) { Say-Parts '  ' Gray ($r[0].PadRight(31)) White $r[1] DarkGray }
     Say ''
@@ -607,7 +608,7 @@ function Get-PickerHint([string]$State) {
     }
 }
 
-function Invoke-Picker {
+function Invoke-Picker([bool]$AfterIntro) {
     $cat = Get-Catalog
     $apps = @($cat.apps)
     $n = $apps.Count
@@ -616,9 +617,11 @@ function Invoke-Picker {
     $sel = 0
     for ($i = 0; $i -lt $n; $i++) { if ($states[$apps[$i].id].State -ne 'soon') { $sel = $i; break } }
 
-    Say ''
-    Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $Sym.Dot + '  ' + $Sym.Up + $Sym.Down + ' wählen') DarkGray
-    Say ''
+    if (-not $AfterIntro) {
+        Say ''
+        Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $Sym.Dot + '  ' + $Sym.Up + $Sym.Down + ' wählen') DarkGray
+        Say ''
+    }
     Show-HubHint $cat
     $lines = $n + 2
     for ($i = 0; $i -lt $lines; $i++) { Write-Host '' }
@@ -672,6 +675,268 @@ function Invoke-Picker {
     }
 }
 
+# ── Startanimation: Blüte → Partikel → „Simple Hub“ ─────────────────────────
+# Nur in modernen Terminals (Windows Terminal, VS Code). Jede Taste überspringt.
+# Aus mit: $env:SIMPLE_HUB_NO_INTRO = '1'
+
+function New-Intro([int]$Cols) {
+    $St = @{}
+    $St.Cols = $Cols; $St.Rows = 16
+    # Schrift: 9 Pixel hoch, 2 Pixel übereinander = 1 Terminalzeile (▀ ▄ █)
+    $glyphs = @(
+        '.#####.|##...##|##.....|.#####.|.....##|##...##|.#####.|.......|.......',  # S
+        '##|..|##|##|##|##|##|..|..',                                                  # i
+        '..........|..........|########..|##..##.##.|##..##..##|##..##..##|##..##..##|..........|..........', # m
+        '.......|.......|######.|##...##|##...##|##...##|######.|##.....|##.....',     # p
+        '##|##|##|##|##|##|##|..|..',                                         # l
+        '.......|.......|.#####.|##...##|#######|##.....|.#####.|.......|.......',     # e
+        ' ',
+        '##...##|##...##|##...##|#######|##...##|##...##|##...##|.......|.......',     # H
+        '.......|.......|##...##|##...##|##...##|##...##|.######|.......|.......',     # u
+        '##.....|##.....|######.|##...##|##...##|##...##|######.|.......|.......'      # b
+    )
+    $tx = New-Object System.Collections.Generic.List[int]
+    $ty = New-Object System.Collections.Generic.List[int]
+    $x = 0
+    foreach ($g in $glyphs) {
+        if ($g -eq ' ') { $x += 2; continue }
+        $lines = $g.Split('|')
+        for ($r = 0; $r -lt 9; $r++) { for ($c = 0; $c -lt $lines[$r].Length; $c++) { if ($lines[$r][$c] -eq '#') { $tx.Add($x + $c); $ty.Add($r) } } }
+        $x += $lines[0].Length + 1
+    }
+    $St.TextW = $x - 1
+    $St.TextX = 2
+    $St.TX = $tx.ToArray(); $St.TY = $ty.ToArray()
+    # Farbverlauf über den Schriftzug: rose → lavendel → himmelblau (Simple-Palette, etwas kräftiger)
+    $n = $St.TX.Length
+    $St.TC = New-Object int[] $n
+    for ($k = 0; $k -lt $n; $k++) {
+        $f = $St.TX[$k] / [double]$St.TextW
+        if ($f -lt 0.5) { $St.TC[$k] = Mix-Rgb 0xFF9EC4 0xBAA0FF ($f * 2) } else { $St.TC[$k] = Mix-Rgb 0xBAA0FF 0x80C8FF (($f - 0.5) * 2) }
+    }
+    $St.CX = $St.TextX + $St.TextW / 2.0; $St.CY = 15.5; $St.R = 15.0
+    $St.Particles = $null
+    $St
+}
+
+# Zwei Farben (0xRRGGBB) mischen. Achtung: PowerShell unterscheidet bei Variablen nicht groß/klein.
+function Mix-Rgb([int]$From, [int]$To, [double]$F) {
+    if ($F -le 0) { return $From }; if ($F -ge 1) { return $To }
+    $cr = ($From -shr 16) -band 255; $cg = ($From -shr 8) -band 255; $cb = $From -band 255
+    $cr = [int]($cr + ((($To -shr 16) -band 255) - $cr) * $F)
+    $cg = [int]($cg + ((($To -shr 8) -band 255) - $cg) * $F)
+    $cb = [int]($cb + (($To -band 255) - $cb) * $F)
+    ($cr -shl 16) -bor ($cg -shl 8) -bor $cb
+}
+
+# Blüte für Zeitpunkt $T in die Zeichen-Ebene malen; gibt Liste der Zellen zurück, wenn $Collect
+function Draw-Blossom($St, [double]$T, [char[]]$Ch, [int[]]$Co, [bool]$Collect) {
+    $u = [Math]::Min(1.0, $T / 1.1)
+    $s = 1 - [Math]::Pow(1 - $u, 3)
+    if ($T -gt 1.1) { $s = 1 + 0.025 * [Math]::Sin(($T - 1.1) * 9) }
+    $scale = [Math]::Max(0.02, $s) * $St.R
+    $rot = 0.9 * (1 - $s) + 0.12 * $T
+    $ramp = '.:-=+*#%@'
+    $cols = $St.Cols
+    $out = if ($Collect) { New-Object System.Collections.Generic.List[object] } else { $null }
+    $x0 = [int][Math]::Max(0, $St.CX - $St.R - 2); $x1 = [int][Math]::Min($cols - 1, $St.CX + $St.R + 2)
+    $y0 = [int][Math]::Max(0, [Math]::Floor(($St.CY - $St.R - 2) / 2)); $y1 = [int][Math]::Min($St.Rows - 1, [Math]::Ceiling(($St.CY + $St.R + 2) / 2))
+    for ($row = $y0; $row -le $y1; $row++) {
+        $dy = (2 * $row + 1) - $St.CY
+        for ($col = $x0; $col -le $x1; $col++) {
+            $dx = $col + 0.5 - $St.CX
+            $r = [Math]::Sqrt($dx * $dx + $dy * $dy) / $scale
+            if ($r -ge 1.0) { continue }
+            $th = [Math]::Atan2($dy, $dx) + $rot
+            # drei Kränze aus je 5 Blütenblättern, jeweils versetzt; dunkle Falten dazwischen
+            $l1 = [Math]::Abs([Math]::Cos(2.5 * $th))
+            $R1 = 0.3 + 0.7 * [Math]::Pow($l1, 1.3)
+            if ($r -ge $R1) { continue }
+            $light = 0.8 + 0.2 * [Math]::Cos($th - $rot - 3.93)
+            if ($r -lt 0.13) {
+                $cA = 0xE8902C; $cB = 0xFFE08A; $cf = 1 - $r / 0.13; $chr = if ($r -lt 0.07) { '@' } else { '*' }
+            } else {
+                $l2 = [Math]::Abs([Math]::Cos(2.5 * $th + 1.5708))
+                $R2 = 0.7 * (0.3 + 0.7 * [Math]::Pow($l2, 1.3))
+                $l3 = [Math]::Abs([Math]::Cos(2.5 * $th + 0.6))
+                $R3 = 0.42 * (0.35 + 0.65 * [Math]::Pow($l3, 1.3))
+                if ($r -lt $R3) {
+                    $in = (0.15 + 0.85 * [Math]::Pow($l3, 0.7) * (0.45 + 0.55 * $r / $R3)) * $light
+                    $cA = 0xA0124E; $cB = 0xFF9CC4; $cf = $in
+                } elseif ($r -lt $R2) {
+                    $in = (0.12 + 0.88 * [Math]::Pow($l2, 0.7) * (0.4 + 0.6 * $r / $R2)) * $light
+                    $cA = 0x8A2458; $cB = 0xFFB4D2; $cf = $in
+                } else {
+                    $in = (0.1 + 0.9 * [Math]::Pow($l1, 0.7) * (0.35 + 0.65 * $r / $R1)) * $light
+                    $cA = 0x7A2A55; $cB = 0xFFDCEA; $cf = $in
+                }
+                $chr = $ramp[[int][Math]::Min(8, [Math]::Max(0, $in * 9))]
+            }
+            # Farbe mischen (direkt hier statt Mix: Funktionsaufrufe sind in PowerShell teuer)
+            if ($cf -lt 0) { $cf = 0 } elseif ($cf -gt 1) { $cf = 1 }
+            $ar = ($cA -shr 16) -band 255; $ag = ($cA -shr 8) -band 255; $ab = $cA -band 255
+            $c = ([int]($ar + ((($cB -shr 16) -band 255) - $ar) * $cf) -shl 16) -bor ([int]($ag + ((($cB -shr 8) -band 255) - $ag) * $cf) -shl 8) -bor [int]($ab + (($cB -band 255) - $ab) * $cf)
+            $idx = $row * $cols + $col
+            $Ch[$idx] = $chr; $Co[$idx] = $c
+            if ($Collect) { $out.Add(@($col, $row, $chr, $c, [Math]::Atan2($dy, $dx))) }
+        }
+    }
+    $out
+}
+
+function Start-Particles($St, $Cells) {
+    $n = $Cells.Count; $m = $St.TX.Length
+    $sorted = @($Cells | Sort-Object { $_[4] })
+    $order = @(0..($m - 1) | Sort-Object { $St.TX[$_] * 100 + $St.TY[$_] })
+    $rnd = New-Object System.Random 7
+    $used = New-Object bool[] $n
+    $P = New-Object System.Collections.Generic.List[object]
+    for ($k = 0; $k -lt $m; $k++) {
+        $si = [int][Math]::Floor($k * $n / $m); $used[$si] = $true
+        $src = $sorted[$si]; $ti = $order[$k]
+        # Partikel: x, y, Ziel-x, Ziel-y, Zeichen, Startfarbe, Zielfarbe, Verzögerung, Dauer, Bogen
+        $rec = @([double]$src[0], [double](2 * $src[1] + 1), [double]($St.TextX + $St.TX[$ti]), [double]$St.TY[$ti], $src[2], $src[3], $St.TC[$ti], (0.45 * $St.TX[$ti] / $St.TextW + 0.12 * $rnd.NextDouble()), (0.7 + 0.15 * $rnd.NextDouble()), (($rnd.NextDouble() * 2 - 1) * 7), $ti)
+        $P.Add($rec)
+    }
+    $W = New-Object System.Collections.Generic.List[object]
+    for ($i = 0; $i -lt $n; $i++) {
+        if ($used[$i]) { continue }
+        $src = $sorted[$i]
+        $rec = @([double]$src[0], [double](2 * $src[1] + 1), $src[2], $src[3], (0.35 * $rnd.NextDouble()), (25 + 30 * $rnd.NextDouble()), (-4 - 8 * $rnd.NextDouble()))
+        $W.Add($rec)
+    }
+    $St.Particles = $P; $St.Wind = $W
+}
+
+# Ein Bild für Zeitpunkt $T als Text mit Farbcodes
+function Render-Intro($St, [double]$T) {
+    $cols = $St.Cols; $rows = $St.Rows; $prow = $rows * 2
+    $Ch = New-Object char[] ($cols * $rows); $Co = New-Object int[] ($cols * $rows)
+    $Px = New-Object int[] ($cols * $prow); for ($i = 0; $i -lt $Px.Length; $i++) { $Px[$i] = -1 }
+    $td = 1.45
+    $off = 12.0
+    if ($T -ge 3.25) { $v = [Math]::Min(1.0, ($T - 3.25) / 0.35); $off = 12 * (1 - ($v * $v * (3 - 2 * $v))) }
+    $offI = [int][Math]::Round($off)
+
+    if ($T -lt $td) {
+        $null = Draw-Blossom $St $T $Ch $Co $false
+    } else {
+        if (-not $St.Particles) { $cells = Draw-Blossom $St $td (New-Object char[] ($cols * $rows)) (New-Object int[] ($cols * $rows)) $true; Start-Particles $St $cells }
+        $tt = $T - $td
+        # Partikel auf dem Weg zum Schriftzug
+        $shine = -100.0
+        if ($T -ge 2.75) { $shine = -12 + ($St.TextW + 24) * [Math]::Min(1.0, ($T - 2.75) / 0.55) }
+        foreach ($p in $St.Particles) {
+            $u = ($tt - $p[7]) / $p[8]
+            if ($u -ge 1) {
+                $x = [int]$p[2]; $y = [int]$p[3] + $offI
+                $c = $p[6]
+                $d = [Math]::Abs(($p[2] - $St.TextX) - $shine)
+                if ($d -lt 7) { $c = Mix-Rgb $c 0xFFFFFF (0.65 * (1 - $d / 7)) }
+                if ($y -ge 0 -and $y -lt $prow) { $Px[$y * $cols + $x] = $c }
+                continue
+            }
+            if ($u -le 0) { $idx = [int][Math]::Floor($p[1] / 2) * $cols + [int]$p[0]; $Ch[$idx] = $p[4]; $Co[$idx] = $p[5]; continue }
+            $e = if ($u -lt 0.5) { 4 * $u * $u * $u } else { 1 - [Math]::Pow(-2 * $u + 2, 3) / 2 }
+            $ddx = $p[2] - $p[0]; $ddy = ($p[3] + $offI) - $p[1]
+            $len = [Math]::Sqrt($ddx * $ddx + $ddy * $ddy) + 0.001
+            $arc = [Math]::Sin([Math]::PI * $e) * $p[9]
+            $x = $p[0] + $ddx * $e - $ddy / $len * $arc
+            $y = $p[1] + $ddy * $e + $ddx / $len * $arc
+            $cx = [int][Math]::Round($x); $cy = [int][Math]::Floor($y / 2)
+            if ($cx -lt 0 -or $cx -ge $cols -or $cy -lt 0 -or $cy -ge $rows) { continue }
+            $idx = $cy * $cols + $cx
+            $Ch[$idx] = if ($e -lt 0.85) { [char]0x2022 } else { [char]0x00B7 }
+            $cA = $p[5]; $cB = $p[6]; $ar = ($cA -shr 16) -band 255; $ag = ($cA -shr 8) -band 255; $ab = $cA -band 255; $Co[$idx] = ([int]($ar + ((($cB -shr 16) -band 255) - $ar) * $e) -shl 16) -bor ([int]($ag + ((($cB -shr 8) -band 255) - $ag) * $e) -shl 8) -bor [int]($ab + (($cB -band 255) - $ab) * $e)
+        }
+        # Verwehende Reste
+        foreach ($w in $St.Wind) {
+            $a = $tt - $w[4]
+            if ($a -le 0) { $idx = [int][Math]::Floor($w[1] / 2) * $cols + [int]$w[0]; $Ch[$idx] = $w[2]; $Co[$idx] = $w[3]; continue }
+            if ($a -gt 0.9) { continue }
+            $x = $w[0] + $w[5] * $a * $a + 3 * $a; $y = $w[1] + $w[6] * $a
+            $cx = [int][Math]::Round($x); $cy = [int][Math]::Floor($y / 2)
+            if ($cx -lt 0 -or $cx -ge $cols -or $cy -lt 0 -or $cy -ge $rows) { continue }
+            $idx = $cy * $cols + $cx
+            $Ch[$idx] = if ($a -lt 0.45) { [char]0x2022 } else { [char]0x00B7 }
+            $cA = $w[3]; $cf = $a / 0.9; $ar = ($cA -shr 16) -band 255; $ag = ($cA -shr 8) -band 255; $ab = $cA -band 255; $Co[$idx] = ([int]($ar + (((0x101010 -shr 16) -band 255) - $ar) * $cf) -shl 16) -bor ([int]($ag + (((0x101010 -shr 8) -band 255) - $ag) * $cf) -shl 8) -bor [int]($ab + ((0x101010 -band 255) - $ab) * $cf)
+        }
+    }
+    # Unterzeile
+    $tag = $null; $tagRow = -1; $tagC = 0
+    if ($T -ge 3.25) {
+        $tag = 'alle Simple-Apps ' + [char]0x00B7 + ' ein Befehl'
+        $tagRow = [int][Math]::Floor((9 + $offI) / 2) + 1
+        $tagC = Mix-Rgb 0x0C0C0C 0x8A8794 ([Math]::Min(1.0, ($T - 3.25) / 0.35))
+    }
+    Format-Canvas $St $Ch $Co $Px $tag $tagRow $tagC
+}
+
+function Format-Canvas($St, [char[]]$Ch, [int[]]$Co, [int[]]$Px, $Tag, $TagRow, $TagC) {
+    $E = [char]27; $cols = $St.Cols; $rows = $St.Rows
+    $sb = New-Object System.Text.StringBuilder (($cols * $rows) * 8)
+    for ($row = 0; $row -lt $rows; $row++) {
+        $lastF = -2; $lastB = -2
+        if ($Tag -and $row -eq $TagRow) {
+            $sp = ' ' * $St.TextX
+            [void]$sb.Append($sp).Append("$E[38;2;$(($TagC -shr 16) -band 255);$(($TagC -shr 8) -band 255);$($TagC -band 255)m").Append($Tag).Append("$E[0m$E[K")
+            if ($row -lt $rows - 1) { [void]$sb.Append("`n") }
+            continue
+        }
+        for ($col = 0; $col -lt $cols; $col++) {
+            $top = $Px[(2 * $row) * $cols + $col]; $bot = $Px[(2 * $row + 1) * $cols + $col]
+            $fg = -1; $bg = -1; $chr = ' '
+            if ($top -ge 0 -or $bot -ge 0) {
+                if ($top -ge 0 -and $bot -ge 0) { if ($top -eq $bot) { $chr = [char]0x2588; $fg = $top } else { $chr = [char]0x2580; $fg = $top; $bg = $bot } }
+                elseif ($top -ge 0) { $chr = [char]0x2580; $fg = $top }
+                else { $chr = [char]0x2584; $fg = $bot }
+            } else {
+                $i = $row * $cols + $col
+                if ($Ch[$i] -ne [char]0) { $chr = $Ch[$i]; $fg = $Co[$i] }
+            }
+            if ($bg -ne $lastB) { if ($bg -lt 0) { [void]$sb.Append("$E[49m") } else { [void]$sb.Append("$E[48;2;$(($bg -shr 16) -band 255);$(($bg -shr 8) -band 255);$($bg -band 255)m") }; $lastB = $bg }
+            if ($fg -ge 0 -and $fg -ne $lastF) { [void]$sb.Append("$E[38;2;$(($fg -shr 16) -band 255);$(($fg -shr 8) -band 255);$($fg -band 255)m"); $lastF = $fg }
+            [void]$sb.Append($chr)
+        }
+        [void]$sb.Append("$E[0m$E[K")
+        if ($row -lt $rows - 1) { [void]$sb.Append("`n") }
+    }
+    $sb.ToString()
+}
+
+function Show-Intro([bool]$Force) {
+    if (($env:SIMPLE_HUB_NO_INTRO -and -not $Force) -or -not $Interactive -or -not $Rich) { return $false }
+    try { if (-not $Host.UI.SupportsVirtualTerminal) { return $false }; $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch { return $false }
+    if ($w -lt 74 -or $h -lt 20) { return $false }
+    $E = [char]27
+    $St = New-Intro ([Math]::Min($w - 1, 80))
+    $n = $St.Cols * $St.Rows
+    Start-Particles $St (Draw-Blossom $St 1.45 (New-Object char[] $n) (New-Object int[] $n) $true)
+    $rows = $St.Rows
+    $end = 3.65
+    Write-Host ("`n" * $rows) -NoNewline
+    Write-Host "$E[${rows}A`r$E[?25l" -NoNewline
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        while ($true) {
+            $t = $sw.Elapsed.TotalSeconds
+            if ([Console]::KeyAvailable) { [void][Console]::ReadKey($true); $t = $end }
+            if ($t -ge $end) { $t = $end }
+            $f0 = $sw.ElapsedMilliseconds
+            Write-Host ((Render-Intro $St $t) + "`r$E[$($rows - 1)A") -NoNewline
+            if ($t -ge $end) { break }
+            $spent = $sw.ElapsedMilliseconds - $f0
+            if ($spent -lt 16) { Start-Sleep -Milliseconds (16 - $spent) }
+        }
+        # Endbild: nur Schriftzug + Unterzeile behalten, Rest leeren
+        Write-Host "$E[6B`r$E[J$E[?25h" -NoNewline
+        Write-Host ''
+    } finally {
+        Write-Host "$E[0m$E[?25h" -NoNewline
+    }
+    $true
+}
+
 # ── Start ────────────────────────────────────────────────────────────────────
 
 function Invoke-Main([string[]]$A) {
@@ -680,7 +945,11 @@ function Invoke-Main([string[]]$A) {
     $cmd = if ($A.Count) { $A[0].ToLowerInvariant() } else { '' }
     $rest = if ($A.Count -gt 1) { ($A[1..($A.Count - 1)]) -join ' ' } else { '' }
     switch -Regex ($cmd) {
-        '^$'                          { if ($Interactive) { Invoke-Picker } else { Show-Help }; break }
+        '^$'                          { if ($Interactive) { Invoke-Picker (Show-Intro $false) } else { Show-Help }; break }
+        '^intro$' {
+            if (-not (Show-Intro $true)) { Say ''; Say '  Die Startanimation läuft nur in Windows Terminal (mind. 74 Zeichen breit).' DarkGray; Say '' }
+            break
+        }
         '^(list|ls)$'                 { Show-List; break }
         '^(install|add|i)$'           { Install-App (Find-App $rest) $force; break }
         '^(update|upgrade|up)$' {
