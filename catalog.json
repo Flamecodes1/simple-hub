@@ -28,14 +28,14 @@
     {
       "id": "browser",
       "name": "Simple Browser",
-      "description": "Privater Browser ohne Werbung und Tracking – auch YouTube ohne Werbung.",
+      "description": "Privater Browser ohne Werbung – jetzt mit Gaming-Modus und Sync-Party zum gemeinsamen YouTube-Schauen.",
       "status": "available",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "installer": {
         "type": "nsis",
-        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/browser-v0.1.0/simple-browser-0.1.0-setup.exe",
-        "sha256": "86913ac25151451e4ca643ddda1defcf3e2c9d51754738366948ff9a0150a3b7",
-        "size": 4001103,
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/browser-v0.1.1/simple-browser-0.1.1-setup.exe",
+        "sha256": "3de8408d02e86ceb20555e74f548c33fa220390d4d086a896054926ca419269c",
+        "size": 4066794,
         "silentArgs": [
           "/S"
         ]

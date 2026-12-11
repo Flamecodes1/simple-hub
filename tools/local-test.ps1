@@ -13,7 +13,7 @@ param(
     [int]$Port = 8765,
     [hashtable]$Files = @{
         upload  = 'C:\Users\fritz\Projects\simple-upload\app\src-tauri\target\release\bundle\nsis\Simple Upload_0.1.0_x64-setup.exe'
-        browser = 'C:\Users\fritz\Downloads\simple-browser\simple\src-tauri\target\release\bundle\nsis\Simple_0.1.0_x64-setup.exe'
+        browser = 'C:\Users\fritz\Downloads\simple-browser\simple\src-tauri\target\release\bundle\nsis\Simple_0.1.1_x64-setup.exe'
         airplay = 'C:\Users\fritz\Projekte\KI-Projekte\Apps und Tools\simple airplay\installer\Output\SimpleAirPlaySetup.exe'
         keys    = 'C:\Users\fritz\Projects\simple-keys\src-tauri\target\release\bundle\nsis\Simple Keys_0.1.0_x64-setup.exe'
     }
