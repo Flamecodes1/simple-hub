@@ -71,10 +71,21 @@
     {
       "id": "keys",
       "name": "Simple Keys",
-      "description": "Kommt bald.",
-      "status": "soon",
-      "version": null,
-      "installer": null
+      "description": "Spiele-Keys und Accounts an einem Ort – Kauftext einfügen, fertig. Mit Covern und Steam-Kontowechsel.",
+      "status": "available",
+      "version": "0.1.0",
+      "installer": {
+        "type": "nsis",
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/keys-v0.1.0/simple-keys-0.1.0-setup.exe",
+        "sha256": "1c9751ec87445eed69b6fcf36b7c79b4f62eabf311d8b2435cf6a2779a07ae8e",
+        "size": 3439880,
+        "silentArgs": [
+          "/S"
+        ]
+      },
+      "detect": {
+        "displayName": "Simple Keys"
+      }
     }
   ]
 }
