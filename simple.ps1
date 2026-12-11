@@ -11,7 +11,7 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.3'
+$HubVersion     = '0.1.5'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
 $HubHome        = if ($env:SIMPLE_HUB_HOME) { $env:SIMPLE_HUB_HOME } else { Join-Path $env:LOCALAPPDATA 'SimpleHub' }
 $Argv           = @($args)
@@ -675,51 +675,22 @@ function Invoke-Picker([bool]$AfterIntro) {
     }
 }
 
-# ── Startanimation: Blüte → Partikel → „Simple Hub“ ─────────────────────────
-# Nur in modernen Terminals (Windows Terminal, VS Code). Jede Taste überspringt.
+# ── Startanimation: Blumen → „Simple Hub“ mit Ästen zu den Apps ───────────────
+# 1. Ein Garten aus verschiedenen Blumen wächst, blüht auf und verblasst wieder.
+# 2. „Simple Hub“ setzt sich aus flackernden Code-Zeichen zusammen.
+# 3. Darunter wachsen Äste zu jeder App aus dem Katalog (neue Apps kommen automatisch dazu)
+#    und ziehen sich wieder zurück. Übrig bleibt „Simple Hub“, darunter die Auswahl.
+# Farben wie Simple Upload (Wispr-Stil). Nur in Fenstern mit Farbcodes. Jede Taste überspringt.
 # Aus mit: $env:SIMPLE_HUB_NO_INTRO = '1'
+# Achtung: PowerShell unterscheidet bei Variablen nicht groß/klein ($S = $s).
 
-function New-Intro([int]$Cols) {
-    $St = @{}
-    $St.Cols = $Cols; $St.Rows = 16
-    # Schrift: 9 Pixel hoch, 2 Pixel übereinander = 1 Terminalzeile (▀ ▄ █)
-    $glyphs = @(
-        '.#####.|##...##|##.....|.#####.|.....##|##...##|.#####.|.......|.......',  # S
-        '##|..|##|##|##|##|##|..|..',                                                  # i
-        '..........|..........|########..|##..##.##.|##..##..##|##..##..##|##..##..##|..........|..........', # m
-        '.......|.......|######.|##...##|##...##|##...##|######.|##.....|##.....',     # p
-        '##|##|##|##|##|##|##|..|..',                                         # l
-        '.......|.......|.#####.|##...##|#######|##.....|.#####.|.......|.......',     # e
-        ' ',
-        '##...##|##...##|##...##|#######|##...##|##...##|##...##|.......|.......',     # H
-        '.......|.......|##...##|##...##|##...##|##...##|.######|.......|.......',     # u
-        '##.....|##.....|######.|##...##|##...##|##...##|######.|.......|.......'      # b
-    )
-    $tx = New-Object System.Collections.Generic.List[int]
-    $ty = New-Object System.Collections.Generic.List[int]
-    $x = 0
-    foreach ($g in $glyphs) {
-        if ($g -eq ' ') { $x += 2; continue }
-        $lines = $g.Split('|')
-        for ($r = 0; $r -lt 9; $r++) { for ($c = 0; $c -lt $lines[$r].Length; $c++) { if ($lines[$r][$c] -eq '#') { $tx.Add($x + $c); $ty.Add($r) } } }
-        $x += $lines[0].Length + 1
-    }
-    $St.TextW = $x - 1
-    $St.TextX = 2
-    $St.TX = $tx.ToArray(); $St.TY = $ty.ToArray()
-    # Farbverlauf über den Schriftzug: rose → lavendel → himmelblau (Simple-Palette, etwas kräftiger)
-    $n = $St.TX.Length
-    $St.TC = New-Object int[] $n
-    for ($k = 0; $k -lt $n; $k++) {
-        $f = $St.TX[$k] / [double]$St.TextW
-        if ($f -lt 0.5) { $St.TC[$k] = Mix-Rgb 0xFF9EC4 0xBAA0FF ($f * 2) } else { $St.TC[$k] = Mix-Rgb 0xBAA0FF 0x80C8FF (($f - 0.5) * 2) }
-    }
-    $St.CX = $St.TextX + $St.TextW / 2.0; $St.CY = 15.5; $St.R = 15.0
-    $St.Particles = $null
-    $St
-}
+$IntroInk  = 0xF4F0E9   # warmes Off-White
+$IntroDim  = 0x6B665E   # gedämpftes Grau-Braun
+$IntroDark = 0x2A2723
+$IntroBg   = 0x0C0C0C
+$IntroPastel = @(0xF6C3DC, 0xF9CDB8, 0xF6E2A6, 0xBFE6D5, 0xC3D8F7, 0xCFC3F7)   # rosé, pfirsich, butter, mint, himmel, lavendel
+$IntroCode = '01{}[]<>/\=+-*:;$#%&@!?~^'
 
-# Zwei Farben (0xRRGGBB) mischen. Achtung: PowerShell unterscheidet bei Variablen nicht groß/klein.
 function Mix-Rgb([int]$From, [int]$To, [double]$F) {
     if ($F -le 0) { return $From }; if ($F -ge 1) { return $To }
     $cr = ($From -shr 16) -band 255; $cg = ($From -shr 8) -band 255; $cb = $From -band 255
@@ -729,160 +700,370 @@ function Mix-Rgb([int]$From, [int]$To, [double]$F) {
     ($cr -shl 16) -bor ($cg -shl 8) -bor $cb
 }
 
-# Blüte für Zeitpunkt $T in die Zeichen-Ebene malen; gibt Liste der Zellen zurück, wenn $Collect
-function Draw-Blossom($St, [double]$T, [char[]]$Ch, [int[]]$Co, [bool]$Collect) {
-    $u = [Math]::Min(1.0, $T / 1.1)
-    $s = 1 - [Math]::Pow(1 - $u, 3)
-    if ($T -gt 1.1) { $s = 1 + 0.025 * [Math]::Sin(($T - 1.1) * 9) }
-    $scale = [Math]::Max(0.02, $s) * $St.R
-    $rot = 0.9 * (1 - $s) + 0.12 * $T
-    $ramp = '.:-=+*#%@'
-    $cols = $St.Cols
-    $out = if ($Collect) { New-Object System.Collections.Generic.List[object] } else { $null }
-    $x0 = [int][Math]::Max(0, $St.CX - $St.R - 2); $x1 = [int][Math]::Min($cols - 1, $St.CX + $St.R + 2)
-    $y0 = [int][Math]::Max(0, [Math]::Floor(($St.CY - $St.R - 2) / 2)); $y1 = [int][Math]::Min($St.Rows - 1, [Math]::Ceiling(($St.CY + $St.R + 2) / 2))
-    for ($row = $y0; $row -le $y1; $row++) {
-        $dy = (2 * $row + 1) - $St.CY
-        for ($col = $x0; $col -le $x1; $col++) {
-            $dx = $col + 0.5 - $St.CX
-            $r = [Math]::Sqrt($dx * $dx + $dy * $dy) / $scale
-            if ($r -ge 1.0) { continue }
-            $th = [Math]::Atan2($dy, $dx) + $rot
-            # drei Kränze aus je 5 Blütenblättern, jeweils versetzt; dunkle Falten dazwischen
-            $l1 = [Math]::Abs([Math]::Cos(2.5 * $th))
-            $R1 = 0.3 + 0.7 * [Math]::Pow($l1, 1.3)
-            if ($r -ge $R1) { continue }
-            $light = 0.8 + 0.2 * [Math]::Cos($th - $rot - 3.93)
-            if ($r -lt 0.13) {
-                $cA = 0xE8902C; $cB = 0xFFE08A; $cf = 1 - $r / 0.13; $chr = if ($r -lt 0.07) { '@' } else { '*' }
-            } else {
-                $l2 = [Math]::Abs([Math]::Cos(2.5 * $th + 1.5708))
-                $R2 = 0.7 * (0.3 + 0.7 * [Math]::Pow($l2, 1.3))
-                $l3 = [Math]::Abs([Math]::Cos(2.5 * $th + 0.6))
-                $R3 = 0.42 * (0.35 + 0.65 * [Math]::Pow($l3, 1.3))
-                if ($r -lt $R3) {
-                    $in = (0.15 + 0.85 * [Math]::Pow($l3, 0.7) * (0.45 + 0.55 * $r / $R3)) * $light
-                    $cA = 0xA0124E; $cB = 0xFF9CC4; $cf = $in
-                } elseif ($r -lt $R2) {
-                    $in = (0.12 + 0.88 * [Math]::Pow($l2, 0.7) * (0.4 + 0.6 * $r / $R2)) * $light
-                    $cA = 0x8A2458; $cB = 0xFFB4D2; $cf = $in
-                } else {
-                    $in = (0.1 + 0.9 * [Math]::Pow($l1, 0.7) * (0.35 + 0.65 * $r / $R1)) * $light
-                    $cA = 0x7A2A55; $cB = 0xFFDCEA; $cf = $in
-                }
-                $chr = $ramp[[int][Math]::Min(8, [Math]::Max(0, $in * 9))]
-            }
-            # Farbe mischen (direkt hier statt Mix: Funktionsaufrufe sind in PowerShell teuer)
-            if ($cf -lt 0) { $cf = 0 } elseif ($cf -gt 1) { $cf = 1 }
-            $ar = ($cA -shr 16) -band 255; $ag = ($cA -shr 8) -band 255; $ab = $cA -band 255
-            $c = ([int]($ar + ((($cB -shr 16) -band 255) - $ar) * $cf) -shl 16) -bor ([int]($ag + ((($cB -shr 8) -band 255) - $ag) * $cf) -shl 8) -bor [int]($ab + (($cB -band 255) - $ab) * $cf)
-            $idx = $row * $cols + $col
-            $Ch[$idx] = $chr; $Co[$idx] = $c
-            if ($Collect) { $out.Add(@($col, $row, $chr, $c, [Math]::Atan2($dy, $dx))) }
-        }
-    }
-    $out
+# Pastell-Verlauf über die Breite (0..1)
+function Get-Pastel([double]$F) {
+    $n = $IntroPastel.Count - 1
+    $p = [Math]::Min($n - 0.0001, [Math]::Max(0, $F * $n))
+    $i = [int][Math]::Floor($p)
+    Mix-Rgb $IntroPastel[$i] $IntroPastel[$i + 1] ($p - $i)
 }
 
-function Start-Particles($St, $Cells) {
-    $n = $Cells.Count; $m = $St.TX.Length
-    $sorted = @($Cells | Sort-Object { $_[4] })
-    $order = @(0..($m - 1) | Sort-Object { $St.TX[$_] * 100 + $St.TY[$_] })
-    $rnd = New-Object System.Random 7
-    $used = New-Object bool[] $n
-    $P = New-Object System.Collections.Generic.List[object]
-    for ($k = 0; $k -lt $m; $k++) {
-        $si = [int][Math]::Floor($k * $n / $m); $used[$si] = $true
-        $src = $sorted[$si]; $ti = $order[$k]
-        # Partikel: x, y, Ziel-x, Ziel-y, Zeichen, Startfarbe, Zielfarbe, Verzögerung, Dauer, Bogen
-        $rec = @([double]$src[0], [double](2 * $src[1] + 1), [double]($St.TextX + $St.TX[$ti]), [double]$St.TY[$ti], $src[2], $src[3], $St.TC[$ti], (0.45 * $St.TX[$ti] / $St.TextW + 0.12 * $rnd.NextDouble()), (0.7 + 0.15 * $rnd.NextDouble()), (($rnd.NextDouble() * 2 - 1) * 7), $ti)
-        $P.Add($rec)
+function New-Intro([int]$Cols, [string[]]$Names) {
+    $St = @{}
+    $St.Cols = $Cols; $St.Rows = 15
+    $rnd = New-Object System.Random 5
+
+    # ── 1. Garten über die ganze Breite ──
+    $St.FadeA = 1.45; $St.FadeB = 1.85          # in dieser Zeit verblasst der Garten
+    $kinds = @(
+        @{ H = 2.5; A = 0.25; P = 1.4; O = 0xF6C3DC; I = 0xE98DB8 },   # Kirschblüte, rosé
+        @{ H = 4.0; A = 0.18; P = 2.2; O = 0xF4F0E9; I = 0xF6E2A6 },   # Margerite, weiß und butter
+        @{ H = 3.0; A = 0.15; P = 2.0; O = 0xCFC3F7; I = 0xA996EE },   # Stern, lavendel
+        @{ H = 5.0; A = 0.35; P = 1.5; O = 0xF9CDB8; I = 0xF2A48A },   # Dahlie, pfirsich
+        @{ H = 2.0; A = 0.35; P = 1.0; O = 0xBFE6D5; I = 0xC3D8F7 },   # Klee, mint
+        @{ H = 2.5; A = 0.55; P = 0.8; O = 0xC3D8F7; I = 0xCFC3F7 }    # Glockenblume, himmelblau
+    )
+    $stemC = Mix-Rgb 0xBFE6D5 $IntroBg 0.45; $leafC = Mix-Rgb 0xBFE6D5 $IntroBg 0.15
+    $St.Flowers = New-Object System.Collections.Generic.List[object]
+    $St.Ground = New-Object System.Collections.Generic.List[object]
+    $gx = 2; $gw = $Cols - 3
+    $nF = [Math]::Max(1, [Math]::Min(6, [int][Math]::Floor($gw / 19)))
+    $slot = $gw / [double]$nF
+    $list = New-Object System.Collections.Generic.List[object]
+    for ($i = 0; $i -lt $nF; $i++) {
+        $ts = 0.05 + 0.1 * (($i * 3) % $nF)
+        $list.Add(@(($gx + $slot * ($i + 0.5) + ($rnd.NextDouble() - 0.5)), (4.6 + 1.4 * ($i % 2) + 0.4 * $rnd.NextDouble()), [Math]::Min(9.0, $slot / 2 - 1.2), $ts, ($i % 4)))
     }
-    $W = New-Object System.Collections.Generic.List[object]
-    for ($i = 0; $i -lt $n; $i++) {
-        if ($used[$i]) { continue }
-        $src = $sorted[$i]
-        $rec = @([double]$src[0], [double](2 * $src[1] + 1), $src[2], $src[3], (0.35 * $rnd.NextDouble()), (25 + 30 * $rnd.NextDouble()), (-4 - 8 * $rnd.NextDouble()))
-        $W.Add($rec)
+    for ($i = 0; $i -lt $nF - 1; $i++) {          # kleine Knospen dazwischen, weiter unten
+        $list.Add(@(($gx + $slot * ($i + 1)), (11.6 + 0.4 * $rnd.NextDouble()), 3.6, (0.25 + 0.08 * $i), (4 + $i % 2)))
     }
-    $St.Particles = $P; $St.Wind = $W
+    $fi = 0
+    foreach ($d in $list) {
+        $cx = $d[0]; $cy = $d[1]; $rad = $d[2]; $kd = $kinds[$d[4]]
+        # Zellen der Blüte vorrechnen: Index, Abstand (0..1), Winkel
+        $ix = New-Object System.Collections.Generic.List[int]
+        $q0 = New-Object System.Collections.Generic.List[double]
+        $a0 = New-Object System.Collections.Generic.List[double]
+        $y0 = [int][Math]::Floor($cy - $rad / 2 - 1); $y1 = [int][Math]::Ceiling($cy + $rad / 2 + 1)
+        $x0 = [int][Math]::Floor($cx - $rad - 1); $x1 = [int][Math]::Ceiling($cx + $rad + 1)
+        for ($yy = $y0; $yy -le $y1; $yy++) {
+            if ($yy -lt 0 -or $yy -ge $St.Rows - 1) { continue }
+            for ($xx = $x0; $xx -le $x1; $xx++) {
+                if ($xx -lt 0 -or $xx -ge $Cols) { continue }
+                $dx = $xx + 0.5 - $cx; $dy = 2 * ($yy + 0.5 - $cy)
+                $q = [Math]::Sqrt($dx * $dx + $dy * $dy) / $rad
+                if ($q -ge 1.12) { continue }
+                $ix.Add($yy * $Cols + $xx); $q0.Add($q); $a0.Add([Math]::Atan2($dy, $dx))
+            }
+        }
+        # Stiel von unten bis zur Blüte, leicht geschwungen, mit Blättern
+        $top = [int][Math]::Floor($cy); $bot = $St.Rows - 2
+        $stem = New-Object System.Collections.Generic.List[object]
+        $sx = @{}
+        for ($yy = $top; $yy -le $bot + 1; $yy++) { $sx[$yy] = [int][Math]::Round($cx - 0.5 + 0.9 * ([Math]::Sin($yy * 0.55 + $fi) - [Math]::Sin($top * 0.55 + $fi))) }
+        for ($yy = $bot; $yy -ge $top; $yy--) {
+            $xs = $sx[$yy]; $xb = $sx[$yy + 1]
+            $chs = if ($xs -gt $xb) { '/' } elseif ($xs -lt $xb) { '\' } else { '|' }
+            $stem.Add(@($xs, $yy, $chs, $stemC))
+            $fromBot = $bot - $yy
+            if ($rad -gt 4 -and ($fromBot -eq 2 -or $fromBot -eq 5) -and $yy -gt $top + 1) {
+                $side = if ((($fromBot + $fi) % 2) -eq 0) { -1 } else { 1 }
+                $stem.Add(@(($xs + $side), $yy, $(if ($side -lt 0) { '<' } else { '>' }), $leafC))
+            }
+        }
+        $St.Flowers.Add(@{
+            Idx = $ix.ToArray(); Q0 = $q0.ToArray(); A0 = $a0.ToArray(); Stem = $stem
+            H = $kd.H; A = $kd.A; P = $kd.P; TS = $d[3]; TB = $d[3] + 0.3; CX = $cx; CY = $cy; Rad = $rad
+            Od = (Mix-Rgb $kd.O $IntroBg 0.72); Ol = (Mix-Rgb $kd.O 0xFFFFFF 0.25)
+            Id = (Mix-Rgb $kd.I $IntroBg 0.65); Il = $kd.I; Col = $kd.O
+            Dir = $(if ($fi % 2 -eq 0) { 1 } else { -1 }); Ph = 6.28 * $rnd.NextDouble()
+        })
+        $fi++
+    }
+    $gch = '_.,_`._'
+    for ($xx = 0; $xx -lt $Cols; $xx++) {
+        $St.Ground.Add(@($xx, $gch[$rnd.Next($gch.Length)], (0.6 * $xx / [double]$Cols), (Mix-Rgb 0xBFE6D5 $IntroBg (0.55 + 0.2 * $rnd.NextDouble()))))
+    }
+
+    # ── 2. Schriftzug „Simple Hub“ (8 Zeilen hoch, eine Zelle = ein Zeichen) ──
+    $St.TOff = 1.95                              # ab hier eigene Zeit T' = T - TOff
+    $glyphs = @(
+        '.#######.|##.....##|##.......|.#######.|.......##|##.....##|.#######.|.........',  # S
+        '##|..|##|##|##|##|##|..',                                                          # i
+        '..........|..........|########..|##..##.##.|##..##..##|##..##..##|##..##..##|..........', # m
+        '.........|.........|########.|##.....##|##.....##|##.....##|########.|##.......',  # p
+        '##|##|##|##|##|##|##|..',                                                          # l
+        '.........|.........|.#######.|##.....##|#########|##.......|.#######.|.........'   # e
+    )
+    if ($Cols -ge 78) {                           # schmale Fenster: nur „Simple“
+        $glyphs += @(
+            ' ',
+            '##....##|##....##|##....##|########|##....##|##....##|##....##|........',     # H
+            '........|........|##....##|##....##|##....##|##....##|.#######|........',     # u
+            '##......|##......|#######.|##....##|##....##|##....##|#######.|........'      # b
+        )
+    }
+    $face = '#####@&8'
+    $cells = New-Object System.Collections.Generic.List[object]
+    $x = 0
+    foreach ($g in $glyphs) {
+        if ($g -eq ' ') { $x += 2; continue }
+        $lines = $g.Split('|')
+        for ($r = 0; $r -lt 8; $r++) { for ($c = 0; $c -lt $lines[$r].Length; $c++) { if ($lines[$r][$c] -eq '#') { $cells.Add(@(($x + $c), $r)) } } }
+        $x += $lines[0].Length + 1
+    }
+    $St.TextW = $x - 1
+    $St.TextX = [Math]::Max(1, [int][Math]::Floor(($Cols - $St.TextW - 1) / 2))
+    $filled = @{}
+    foreach ($cl in $cells) { $cl[0] += $St.TextX; $filled["$($cl[0]),$($cl[1])"] = $true }
+    # Schriftzug-Zellen: x, y, Endzeichen, Farbe, Einrast-Zeit
+    $n = $cells.Count
+    $St.CX = New-Object int[] $n; $St.CY = New-Object int[] $n; $St.CCh = New-Object char[] $n
+    $St.CC = New-Object int[] $n; $St.CLock = New-Object double[] $n
+    for ($k = 0; $k -lt $n; $k++) {
+        $cx = $cells[$k][0]; $cy = $cells[$k][1]
+        $f = ($cx - $St.TextX) / [double]$St.TextW
+        $St.CX[$k] = $cx; $St.CY[$k] = $cy
+        $St.CCh[$k] = $face[$rnd.Next($face.Length)]
+        $St.CC[$k] = Mix-Rgb (Get-Pastel $f) $IntroInk (0.15 + 0.1 * ($cy / 7.0))
+        $St.CLock[$k] = 0.1 + 0.55 * $f + 0.1 * $rnd.NextDouble()
+    }
+    # Schatten unten rechts
+    $sh = New-Object System.Collections.Generic.List[object]
+    foreach ($cl in $cells) { $key = "$($cl[0] + 1),$($cl[1] + 1)"; if (-not $filled.ContainsKey($key)) { $sh.Add(@(($cl[0] + 1), ($cl[1] + 1))); $filled[$key] = $true } }
+    $St.Shadow = $sh
+
+    # ── 3. Äste: von der Unterkante zu jeder App, danach wieder zurück ──
+    if (-not $Names -or $Names.Count -eq 0) { $Names = @('Upload', 'Browser', 'AirPlay', 'Keys') }
+    $appCount = $Names.Count
+    # Viele Apps: enger zusammen, Namen kürzer (mit „…“), schnellere Folge – passt immer ins Fenster
+    $span = [Math]::Min($Cols - 3 - $St.TextX, [Math]::Max($St.TextW, $appCount * 12))
+    $maxL = [Math]::Max(3, [Math]::Min(10, [int][Math]::Floor($span / $appCount) - 3))
+    $gap = [Math]::Min(0.15, 0.8 / $appCount)
+    $St.Apps = New-Object System.Collections.Generic.List[object]
+    $longest = 0
+    for ($k = 0; $k -lt $appCount; $k++) {
+        $label = $Names[$k]; if ($label.Length -gt $maxL) { $label = $label.Substring(0, $maxL - 1) + [char]0x2026 }
+        $longest = [Math]::Max($longest, $label.Length)
+        $xa = $St.TextX + [int][Math]::Round(($k + 0.5) * $St.TextW / $appCount)
+        $xn = $St.TextX + [int][Math]::Round($k * $span / $appCount) + 1
+        if ($xn + $label.Length + 2 -gt $Cols - 1) { $xn = $Cols - 3 - $label.Length }
+        $rn = 11 + 2 * ($k % 2)
+        $mid = 9 + ($k % 2)
+        # Weg als Zellenliste: runter, Ecke, quer, Ecke, runter
+        $path = New-Object System.Collections.Generic.List[object]
+        for ($y = 8; $y -lt $mid; $y++) { $path.Add(@($xa, $y, [char]0x2502)) }
+        if ($xn -eq $xa) {
+            for ($y = $mid; $y -lt $rn; $y++) { $path.Add(@($xa, $y, [char]0x2502)) }
+        } else {
+            $left = $xn -lt $xa
+            $path.Add(@($xa, $mid, $(if ($left) { [char]0x256F } else { [char]0x2570 })))   # ╯ oder ╰
+            $step = if ($left) { -1 } else { 1 }
+            for ($xx = $xa + $step; $xx -ne $xn; $xx += $step) { $path.Add(@($xx, $mid, [char]0x2500)) }
+            $path.Add(@($xn, $mid, $(if ($left) { [char]0x256D } else { [char]0x256E })))     # ╭ oder ╮
+            for ($y = $mid + 1; $y -lt $rn; $y++) { $path.Add(@($xn, $y, [char]0x2502)) }
+        }
+        $t0 = 0.75 + $gap * $k
+        $color = $IntroPastel[(4 + $k) % $IntroPastel.Count]   # himmel, lavendel, rosé, ...
+        $St.Apps.Add(@{ Path = $path; X = $xn; Y = $rn; Label = $label; T0 = $t0; T1 = $t0 + 0.4; Color = $color; XA = $xa })
+    }
+    $treeEnd = 0.75 + $gap * ($appCount - 1) + 0.4 + 0.08 + 0.025 * $longest
+    $ret = $treeEnd + 0.35                       # kurz stehen lassen, dann zurückziehen
+    $rgap = [Math]::Min(0.06, 0.4 / $appCount)
+    for ($k = 0; $k -lt $appCount; $k++) {
+        $ap = $St.Apps[$k]
+        $ap.R0 = $ret + $rgap * ($appCount - 1 - $k)   # Name wird gelöscht
+        $ap.RN = $ap.R0 + 0.15                          # Knoten weg, Ast zieht sich zurück
+        $ap.RE = $ap.RN + 0.4
+    }
+    $St.Shine = $ret + $rgap * ($appCount - 1) + 0.45  # Lichtschimmer, wenn alles zurück ist
+    $St.End = $St.TOff + $St.Shine + 0.5
+
+    # Feine Code-Zeichen im Hintergrund
+    $bgc = New-Object System.Collections.Generic.List[object]
+    for ($k = 0; $k -lt [int](55 * $Cols / 80); $k++) {
+        $bx = $rnd.Next(0, $Cols); $by = $rnd.Next(0, $St.Rows)
+        if ($filled.ContainsKey("$bx,$by")) { continue }
+        $bgc.Add(@($bx, $by, $rnd.Next(1000), (0.05 + 0.6 * $rnd.NextDouble())))
+    }
+    $St.Bg = $bgc
+    $St
 }
 
 # Ein Bild für Zeitpunkt $T als Text mit Farbcodes
 function Render-Intro($St, [double]$T) {
-    $cols = $St.Cols; $rows = $St.Rows; $prow = $rows * 2
+    $cols = $St.Cols; $rows = $St.Rows
     $Ch = New-Object char[] ($cols * $rows); $Co = New-Object int[] ($cols * $rows)
-    $Px = New-Object int[] ($cols * $prow); for ($i = 0; $i -lt $Px.Length; $i++) { $Px[$i] = -1 }
-    $td = 1.45
-    $off = 12.0
-    if ($T -ge 3.25) { $v = [Math]::Min(1.0, ($T - 3.25) / 0.35); $off = 12 * (1 - ($v * $v * (3 - 2 * $v))) }
-    $offI = [int][Math]::Round($off)
+    $code = $IntroCode; $cl = $code.Length
+    $fr = [int][Math]::Floor($T * 24)                     # Flacker-Takt: 24 mal pro Sekunde
+    $fade = 0.0                                           # am Ende verblasst der Hintergrund-Code
+    if ($T -ge $St.End - 0.001) { $fade = 1.0 } elseif ($T -gt $St.End - 0.3) { $fade = ($T - ($St.End - 0.3)) / 0.3 }
 
-    if ($T -lt $td) {
-        $null = Draw-Blossom $St $T $Ch $Co $false
-    } else {
-        if (-not $St.Particles) { $cells = Draw-Blossom $St $td (New-Object char[] ($cols * $rows)) (New-Object int[] ($cols * $rows)) $true; Start-Particles $St $cells }
-        $tt = $T - $td
-        # Partikel auf dem Weg zum Schriftzug
-        $shine = -100.0
-        if ($T -ge 2.75) { $shine = -12 + ($St.TextW + 24) * [Math]::Min(1.0, ($T - 2.75) / 0.55) }
-        foreach ($p in $St.Particles) {
-            $u = ($tt - $p[7]) / $p[8]
-            if ($u -ge 1) {
-                $x = [int]$p[2]; $y = [int]$p[3] + $offI
-                $c = $p[6]
-                $d = [Math]::Abs(($p[2] - $St.TextX) - $shine)
-                if ($d -lt 7) { $c = Mix-Rgb $c 0xFFFFFF (0.65 * (1 - $d / 7)) }
-                if ($y -ge 0 -and $y -lt $prow) { $Px[$y * $cols + $x] = $c }
-                continue
-            }
-            if ($u -le 0) { $idx = [int][Math]::Floor($p[1] / 2) * $cols + [int]$p[0]; $Ch[$idx] = $p[4]; $Co[$idx] = $p[5]; continue }
-            $e = if ($u -lt 0.5) { 4 * $u * $u * $u } else { 1 - [Math]::Pow(-2 * $u + 2, 3) / 2 }
-            $ddx = $p[2] - $p[0]; $ddy = ($p[3] + $offI) - $p[1]
-            $len = [Math]::Sqrt($ddx * $ddx + $ddy * $ddy) + 0.001
-            $arc = [Math]::Sin([Math]::PI * $e) * $p[9]
-            $x = $p[0] + $ddx * $e - $ddy / $len * $arc
-            $y = $p[1] + $ddy * $e + $ddx / $len * $arc
-            $cx = [int][Math]::Round($x); $cy = [int][Math]::Floor($y / 2)
-            if ($cx -lt 0 -or $cx -ge $cols -or $cy -lt 0 -or $cy -ge $rows) { continue }
-            $idx = $cy * $cols + $cx
-            $Ch[$idx] = if ($e -lt 0.85) { [char]0x2022 } else { [char]0x00B7 }
-            $cA = $p[5]; $cB = $p[6]; $ar = ($cA -shr 16) -band 255; $ag = ($cA -shr 8) -band 255; $ab = $cA -band 255; $Co[$idx] = ([int]($ar + ((($cB -shr 16) -band 255) - $ar) * $e) -shl 16) -bor ([int]($ag + ((($cB -shr 8) -band 255) - $ag) * $e) -shl 8) -bor [int]($ab + (($cB -band 255) - $ab) * $e)
-        }
-        # Verwehende Reste
-        foreach ($w in $St.Wind) {
-            $a = $tt - $w[4]
-            if ($a -le 0) { $idx = [int][Math]::Floor($w[1] / 2) * $cols + [int]$w[0]; $Ch[$idx] = $w[2]; $Co[$idx] = $w[3]; continue }
-            if ($a -gt 0.9) { continue }
-            $x = $w[0] + $w[5] * $a * $a + 3 * $a; $y = $w[1] + $w[6] * $a
-            $cx = [int][Math]::Round($x); $cy = [int][Math]::Floor($y / 2)
-            if ($cx -lt 0 -or $cx -ge $cols -or $cy -lt 0 -or $cy -ge $rows) { continue }
-            $idx = $cy * $cols + $cx
-            $Ch[$idx] = if ($a -lt 0.45) { [char]0x2022 } else { [char]0x00B7 }
-            $cA = $w[3]; $cf = $a / 0.9; $ar = ($cA -shr 16) -band 255; $ag = ($cA -shr 8) -band 255; $ab = $cA -band 255; $Co[$idx] = ([int]($ar + (((0x101010 -shr 16) -band 255) - $ar) * $cf) -shl 16) -bor ([int]($ag + (((0x101010 -shr 8) -band 255) - $ag) * $cf) -shl 8) -bor [int]($ab + ((0x101010 -band 255) - $ab) * $cf)
+    # Hintergrund-Code
+    if ($T -gt 0.05 -and $fade -lt 1) {
+        foreach ($b in $St.Bg) {
+            if ($T -lt $b[3]) { continue }
+            $idx = $b[1] * $cols + $b[0]
+            $Ch[$idx] = $code[($b[2] + [int][Math]::Floor($T * 3 + $b[2])) % $cl]
+            $Co[$idx] = Mix-Rgb $IntroDark $IntroBg $fade
         }
     }
-    Format-Canvas $St $Ch $Co $Px
+
+    # ── 1. Garten: Stiele wachsen, Blüten gehen auf und drehen sich, dann verblasst alles ──
+    $fg = 0.0
+    if ($T -ge $St.FadeB) { $fg = 1.0 } elseif ($T -gt $St.FadeA) { $fg = ($T - $St.FadeA) / ($St.FadeB - $St.FadeA) }
+    if ($fg -lt 1) {
+        foreach ($g2 in $St.Ground) { if ($T -ge $g2[2]) { $idx = ($rows - 1) * $cols + $g2[0]; $Ch[$idx] = $g2[1]; $Co[$idx] = Mix-Rgb $g2[3] $IntroBg $fg } }
+        $edgeCh = '*%#@'; $fillCh = '.:-=+'
+        foreach ($fl in $St.Flowers) {
+            if ($T -lt $fl.TS) { continue }
+            $stem = $fl.Stem; $ns = $stem.Count
+            $show = [int][Math]::Ceiling([Math]::Min(1.0, ($T - $fl.TS) / 0.35) * $ns)
+            for ($i = 0; $i -lt $show; $i++) { $sc = $stem[$i]; $idx = $sc[1] * $cols + $sc[0]; $Ch[$idx] = $sc[2]; $Co[$idx] = Mix-Rgb $sc[3] $IntroBg $fg }
+            if ($T -lt $fl.TB) { continue }
+            $u = [Math]::Min(1.0, ($T - $fl.TB) / 0.6)
+            $v = $u - 1
+            $sz = 1 + 2.3 * $v * $v * $v + 1.3 * $v * $v
+            if ($u -ge 1) { $sz = 1 + 0.03 * [Math]::Sin(($T - $fl.TB) * 5 + $fl.Ph) }
+            $sz = $sz * (1 - 0.3 * $fg)
+            if ($sz -lt 0.06) { $sz = 0.06 }
+            $rot = $fl.Dir * (1.2 * (1 - $u) + 0.12 * $T)
+            $fh = $fl.H; $fa = $fl.A; $fp = $fl.P
+            $cOd = $fl.Od; $cOl = $fl.Ol; $cId = $fl.Id; $cIl = $fl.Il; $cCa = 0xB8782C; $cCb = 0xFFF0B8
+            if ($fg -gt 0) { $cOd = Mix-Rgb $cOd $IntroBg $fg; $cOl = Mix-Rgb $cOl $IntroBg $fg; $cId = Mix-Rgb $cId $IntroBg $fg; $cIl = Mix-Rgb $cIl $IntroBg $fg; $cCa = Mix-Rgb $cCa $IntroBg $fg; $cCb = Mix-Rgb $cCb $IntroBg $fg }
+            $ix = $fl.Idx; $q0 = $fl.Q0; $a0 = $fl.A0; $m = $ix.Length
+            for ($j = 0; $j -lt $m; $j++) {
+                $q = $q0[$j] / $sz
+                if ($q -ge 1) { continue }
+                if ($q -lt 0.17) {
+                    $cA = $cCa; $cB = $cCb; $cf = 1 - $q / 0.17
+                    $chr = if ($q -lt 0.09) { '@' } else { '*' }
+                } else {
+                    $th = $a0[$j] + $rot
+                    $l1 = [Math]::Abs([Math]::Cos($fh * $th))
+                    $rr1 = $fa + (1 - $fa) * [Math]::Pow($l1, $fp)
+                    if ($q -ge $rr1) { continue }
+                    $l2 = [Math]::Abs([Math]::Cos($fh * $th + 1.5708))
+                    $rr2 = 0.6 * ($fa + (1 - $fa) * [Math]::Pow($l2, $fp))
+                    $lt = 0.8 + 0.2 * [Math]::Cos($a0[$j] - 3.93)
+                    # Blütenblätter mit hellem Rand und feiner Füllung, innen ein zweiter Kranz
+                    if ($q -lt $rr2) { $ll = $l2; $edge = ($rr2 - $q) / $rr2; $cA = $cId; $cB = $cIl }
+                    else { $ll = $l1; $edge = ($rr1 - $q) / $rr1; $cA = $cOd; $cB = $cOl }
+                    if ($edge -lt 0.2) { $cf = (0.75 + 0.25 * $ll) * $lt; $chr = $edgeCh[[int][Math]::Min(3, $ll * 4)] }
+                    else { $cf = (0.3 + 0.45 * $ll) * $lt; $chr = $fillCh[[int][Math]::Min(4, $ll * 3 + (1 - $edge) * 2)] }
+                    if ($cf -lt 0) { $cf = 0 } elseif ($cf -gt 1) { $cf = 1 }
+                }
+                # Farbe direkt mischen (Funktionsaufrufe sind in PowerShell teuer)
+                $ar = ($cA -shr 16) -band 255; $ag = ($cA -shr 8) -band 255; $ab = $cA -band 255
+                $Co[$ix[$j]] = ([int]($ar + ((($cB -shr 16) -band 255) - $ar) * $cf) -shl 16) -bor ([int]($ag + ((($cB -shr 8) -band 255) - $ag) * $cf) -shl 8) -bor [int]($ab + (($cB -band 255) - $ab) * $cf)
+                $Ch[$ix[$j]] = $chr
+            }
+            # wehende Blütenblätter
+            if ($fg -eq 0 -and $u -ge 1 -and $fl.Rad -gt 4) {
+                for ($w = 0; $w -lt 2; $w++) {
+                    $age = ($T - $fl.TB - 0.6) - 0.4 * $w
+                    if ($age -lt 0) { continue }
+                    $px = [int][Math]::Round($fl.CX - 1 - $age * 9); $py = [int][Math]::Floor($fl.CY + 1 + $age * 3.5 + 0.6 * [Math]::Sin($age * 7 + $fl.Ph))
+                    if ($px -lt 0 -or $px -ge $cols -or $py -lt 0 -or $py -ge $rows - 1) { continue }
+                    $idx = $py * $cols + $px
+                    $Ch[$idx] = if ($age -lt 0.4) { [char]0x2022 } else { [char]0x00B7 }
+                    $Co[$idx] = Mix-Rgb $fl.Col $IntroBg ($age / 1.2)
+                }
+            }
+        }
+    }
+
+    # ── 2. Schriftzug (eigene Zeit T') ──
+    $Tp = $T - $St.TOff
+    if ($Tp -lt -0.3) { return (Format-Cells $St $Ch $Co) }
+    # Schatten (erscheint, wenn der Schriftzug eingerastet ist)
+    $shadowA = [Math]::Min(1.0, [Math]::Max(0.0, ($Tp - 0.65) / 0.35))
+    if ($shadowA -gt 0) {
+        $scol = Mix-Rgb $IntroBg 0x34302B $shadowA
+        foreach ($s2 in $St.Shadow) { if ($s2[1] -lt $rows) { $idx = $s2[1] * $cols + $s2[0]; $Ch[$idx] = '.'; $Co[$idx] = $scol } }
+    }
+    # erst flackernder Code, dann einrasten, kurzer weißer Blitz; Lichtschimmer am Schluss
+    $shine = -100.0
+    if ($Tp -ge $St.Shine -and $Tp -lt $St.Shine + 0.5) { $shine = -6 + ($St.TextW + 12) * (($Tp - $St.Shine) / 0.5) }
+    $n = $St.CX.Length
+    for ($k = 0; $k -lt $n; $k++) {
+        $lock = $St.CLock[$k]
+        $appear = $lock - 0.3
+        if ($Tp -lt $appear) { continue }
+        $cx = $St.CX[$k]; $cy = $St.CY[$k]
+        $idx = $cy * $cols + $cx
+        if ($Tp -lt $lock) {
+            $Ch[$idx] = $code[($k * 7 + $fr * 13 + (($k * $fr) % 11)) % $cl]
+            $Co[$idx] = Mix-Rgb $IntroDim $St.CC[$k] (0.6 * ($Tp - $appear) / 0.3)
+            continue
+        }
+        $chr = $St.CCh[$k]; $c = $St.CC[$k]
+        $since = $Tp - $lock
+        if ($since -lt 0.12) { $c = Mix-Rgb $c 0xFFFFFF (1 - $since / 0.12) }
+        elseif ($fade -eq 0 -and (($k * 31 + $fr * 7) % 173) -eq 0) { $chr = $code[($k + $fr) % $cl] }        # kleiner Glitch
+        $d = [Math]::Abs(($cx - $St.TextX) - $shine + 0.5 * $cy)
+        if ($d -lt 3) { $c = Mix-Rgb $c 0xFFFFFF (0.55 * (1 - $d / 3)) }
+        $Ch[$idx] = $chr; $Co[$idx] = $c
+    }
+
+    # ── 3. Äste wachsen, Knoten leuchten auf, Namen tippen sich ein – dann alles zurück ──
+    foreach ($ap in $St.Apps) {
+        if ($Tp -lt $ap.T0 -or $Tp -ge $ap.RE) { continue }
+        $path = $ap.Path; $len = $path.Count
+        $g = [Math]::Min(1.0, ($Tp - $ap.T0) / ($ap.T1 - $ap.T0))
+        $g = 1 - (1 - $g) * (1 - $g)
+        $moving = $g -lt 1
+        if ($Tp -ge $ap.RN) { $rg = ($Tp - $ap.RN) / ($ap.RE - $ap.RN); $g = 1 - $rg * $rg; $moving = $true }
+        $shown = [int][Math]::Ceiling($g * $len)
+        $lineC = Mix-Rgb $ap.Color $IntroBg 0.45
+        $pulse = -1
+        if ($fade -eq 0 -and $Tp -gt $ap.T1 + 0.2 -and $Tp -lt $ap.R0) { $pulse = [int][Math]::Floor(((($Tp - $ap.T1 - 0.2) / 0.6) % 1.0) * ($len + 3)) }
+        for ($i = 0; $i -lt $shown; $i++) {
+            $pc = $path[$i]
+            $idx = $pc[1] * $cols + $pc[0]
+            $Ch[$idx] = $pc[2]
+            $c = $lineC
+            if ($moving -and $i -ge $shown - 2) { $c = 0xFFFFFF }                             # leuchtende Spitze
+            elseif ($pulse -ge 0) { $dp = $pulse - $i; if ($dp -ge 0 -and $dp -lt 3) { $c = Mix-Rgb $ap.Color 0xFFFFFF (0.5 - 0.15 * $dp) } }
+            $Co[$idx] = $c
+        }
+        if ($Tp -lt $ap.T1 -or $Tp -ge $ap.RN) { continue }
+        # Knoten
+        $na = $Tp - $ap.T1
+        $idx = $ap.Y * $cols + $ap.X
+        $Ch[$idx] = if ($na -lt 0.05) { [char]0x00B7 } elseif ($na -lt 0.1) { 'o' } else { [char]0x25CF }
+        $Co[$idx] = if ($na -lt 0.15) { 0xFFFFFF } else { $ap.Color }
+        # Name tippt sich ein (und wird am Ende wieder gelöscht)
+        $lab = $ap.Label
+        $typed = [int][Math]::Floor(($na - 0.08) / 0.025)
+        if ($Tp -ge $ap.R0) { $typed = [int][Math]::Floor($lab.Length * (1 - ($Tp - $ap.R0) / 0.15)) }
+        if ($typed -lt 0) { continue }
+        $vis = [Math]::Min($lab.Length, $typed)
+        $labC = Mix-Rgb $ap.Color $IntroInk 0.25
+        for ($i = 0; $i -lt $vis; $i++) {
+            $idx = $ap.Y * $cols + $ap.X + 2 + $i
+            if ($ap.X + 2 + $i -ge $cols) { break }
+            $Ch[$idx] = $lab[$i]; $Co[$idx] = $labC
+        }
+        $busy = ($typed -le $lab.Length + 4) -or ($Tp -ge $ap.R0)
+        if ($fade -eq 0 -and $busy -and (($fr % 4) -lt 3) -and $ap.X + 2 + $vis -lt $cols) {
+            $idx = $ap.Y * $cols + $ap.X + 2 + $vis; $Ch[$idx] = [char]0x258C; $Co[$idx] = $IntroInk   # Cursor
+        }
+    }
+    Format-Cells $St $Ch $Co
 }
 
-function Format-Canvas($St, [char[]]$Ch, [int[]]$Co, [int[]]$Px) {
+function Format-Cells($St, [char[]]$Ch, [int[]]$Co) {
     $E = [char]27; $cols = $St.Cols; $rows = $St.Rows
-    $sb = New-Object System.Text.StringBuilder (($cols * $rows) * 8)
+    $sb = New-Object System.Text.StringBuilder (($cols * $rows) * 6)
     for ($row = 0; $row -lt $rows; $row++) {
-        $lastF = -2; $lastB = -2
+        $lastF = -2
         for ($col = 0; $col -lt $cols; $col++) {
-            $top = $Px[(2 * $row) * $cols + $col]; $bot = $Px[(2 * $row + 1) * $cols + $col]
-            $fg = -1; $bg = -1; $chr = ' '
-            if ($top -ge 0 -or $bot -ge 0) {
-                if ($top -ge 0 -and $bot -ge 0) { if ($top -eq $bot) { $chr = [char]0x2588; $fg = $top } else { $chr = [char]0x2580; $fg = $top; $bg = $bot } }
-                elseif ($top -ge 0) { $chr = [char]0x2580; $fg = $top }
-                else { $chr = [char]0x2584; $fg = $bot }
-            } else {
-                $i = $row * $cols + $col
-                if ($Ch[$i] -ne [char]0) { $chr = $Ch[$i]; $fg = $Co[$i] }
-            }
-            if ($bg -ne $lastB) { if ($bg -lt 0) { [void]$sb.Append("$E[49m") } else { [void]$sb.Append("$E[48;2;$(($bg -shr 16) -band 255);$(($bg -shr 8) -band 255);$($bg -band 255)m") }; $lastB = $bg }
-            if ($fg -ge 0 -and $fg -ne $lastF) { [void]$sb.Append("$E[38;2;$(($fg -shr 16) -band 255);$(($fg -shr 8) -band 255);$($fg -band 255)m"); $lastF = $fg }
+            $i = $row * $cols + $col
+            $chr = $Ch[$i]
+            if ($chr -eq [char]0) { [void]$sb.Append(' '); continue }
+            $fg = $Co[$i]
+            if ($fg -ne $lastF) { [void]$sb.Append("$E[38;2;$(($fg -shr 16) -band 255);$(($fg -shr 8) -band 255);$($fg -band 255)m"); $lastF = $fg }
             [void]$sb.Append($chr)
         }
         [void]$sb.Append("$E[0m$E[K")
@@ -897,11 +1078,12 @@ function Show-Intro([bool]$Force) {
     try { if (-not $Host.UI.SupportsVirtualTerminal) { return $false }; $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch { return $false }
     if ($w -lt 74 -or $h -lt 20) { return $false }
     $E = [char]27
-    $St = New-Intro ([Math]::Min($w - 1, 80))
-    $n = $St.Cols * $St.Rows
-    Start-Particles $St (Draw-Blossom $St 1.45 (New-Object char[] $n) (New-Object int[] $n) $true)
+    # App-Namen aus dem Katalog (ohne „Simple“ davor); ohne Internet die bekannten Apps
+    $names = $null
+    try { $names = @(@((Get-Catalog).apps) | ForEach-Object { ([string]$_.name) -replace '^Simple\s+', '' }) } catch { $names = $null }
+    $St = New-Intro ([Math]::Min($w - 1, 120)) $names
     $rows = $St.Rows
-    $end = 3.65
+    $end = $St.End
     Write-Host ("`n" * $rows) -NoNewline
     Write-Host "$E[${rows}A`r$E[?25l" -NoNewline
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -916,8 +1098,8 @@ function Show-Intro([bool]$Force) {
             $spent = $sw.ElapsedMilliseconds - $f0
             if ($spent -lt 16) { Start-Sleep -Milliseconds (16 - $spent) }
         }
-        # Endbild: nur den Schriftzug behalten, Rest leeren
-        Write-Host "$E[5B`r$E[J$E[?25h" -NoNewline
+        # Endbild: nur „Simple Hub“ mit Schatten behalten, Rest leeren – darunter kommt die Auswahl
+        Write-Host "$E[9B`r$E[J$E[?25h" -NoNewline
         Write-Host ''
     } finally {
         Write-Host "$E[0m$E[?25h" -NoNewline

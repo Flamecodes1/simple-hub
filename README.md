@@ -21,7 +21,7 @@ Danach gibt es im Terminal den Befehl `simple`:
 
 | Befehl | Was passiert |
 |---|---|
-| `simple` | kurze Startanimation (Blüte → „Simple Hub“), dann Auswahl mit Pfeiltasten: Enter installiert, Entf entfernt, q beendet |
+| `simple` | kurze Startanimation (Blumen blühen auf und verblassen, dann „Simple Hub“ mit Ästen zu allen Apps), dann Auswahl mit Pfeiltasten: Enter installiert, Entf entfernt, q beendet |
 | `simple intro` | Startanimation nochmal ansehen |
 | `simple list` | alle Apps, mit ● installiert / ○ nicht installiert / · kommt bald |
 | `simple install upload` | Simple Upload laden, prüfen und still installieren |
@@ -35,7 +35,7 @@ Danach gibt es im Terminal den Befehl `simple`:
 App-Namen: `upload`, `browser`, `airplay` (Beta), später `keys`. „Simple Upload“ geht auch.
 
 Die Startanimation kommt direkt nach der Installation und bei jedem `simple`. Sie läuft in Windows
-Terminal und im klassischen PowerShell-Fenster (dort mit gröberen Farben), dauert knapp 4 Sekunden;
+Terminal und im klassischen PowerShell-Fenster (dort mit gröberen Farben), dauert gut 5 Sekunden;
 jede Taste überspringt sie. Ganz ausschalten: `$env:SIMPLE_HUB_NO_INTRO = '1'`
 (dauerhaft: als Benutzer-Umgebungsvariable setzen).
 

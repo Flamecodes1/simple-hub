@@ -75,10 +75,20 @@ Leerzeichen (`simple-upload-0.1.0-setup.exe`), weil GitHub Leerzeichen umbenennt
 `simple` (Pfeiltasten-Auswahl, nur wenn ein echtes Terminal da ist, sonst Hilfe) · `list` ·
 `install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `help` · `version` · `intro`.
 
-Startanimation (ab 0.1.1): vor der Auswahl, wenn `simple` allein eingegeben wird. Blüte (ASCII,
-Truecolor) blüht auf, zerfällt in Partikel, die zum Schriftzug „Simple Hub“ (Halbblock-Pixel,
-Verlauf rosé → lavendel → himmelblau) fliegen. Keine Unterzeile (Michi: nur der Schriftzug).
-≈ 3,7 s, jede Taste überspringt. Nur wenn interaktiv, VT-fähig (`$Host.UI.SupportsVirtualTerminal`,
+Startanimation (ab 0.1.5): vor der Auswahl, wenn `simple` allein eingegeben wird. Ablauf (Michis Wunsch):
+1. Über die ganze Breite wächst ein Garten: Bodenlinie, geschwungene Stiele mit Blättern (`< >`), dann
+   gehen verschiedene Blumen auf (Kirschblüte, Margerite, Stern, Dahlie, dazwischen Knospen) – aus
+   Code-Zeichen mit hellem Rand (`*%#@`) und feiner Füllung (`.:-=+`), Wispr-Pastellfarben wie in
+   Simple Upload/Browser, leicht drehend, Blütenblätter wehen. Danach verblasst der Garten.
+2. „Simple Hub“ (8 Zeilen hoch, mittig) entsteht aus flackerndem Code, rastet mit weißem Blitz ein,
+   bekommt einen Punkt-Schatten. In Fenstern unter 79 Zeichen nur „Simple“.
+3. Aus der Unterkante wachsen Äste (`│╭╮╯╰─`, leuchtende Spitze) zu je einem Knoten pro App, die Namen
+   tippen sich ein, Lichtpulse laufen. Dann werden die Namen gelöscht und die Äste ziehen sich zurück.
+4. Ein Lichtschimmer läuft über den Schriftzug. Übrig bleibt „Simple Hub“, darunter die Auswahl.
+Die Apps kommen aus dem Katalog (Name ohne „Simple“ davor; ohne Internet die bekannten vier), neue
+Apps erscheinen also von selbst. Bei vielen Apps rücken die Knoten enger, Namen werden mit „…“
+gekürzt und die Folge wird schneller – es passt immer ins Fenster (getestet bis 14 Apps).
+Bild bis 120 Zeichen breit (mehr Blumen in breiten Fenstern). ≈ 5,3 s, jede Taste überspringt. Nur wenn interaktiv, VT-fähig (`$Host.UI.SupportsVirtualTerminal`,
 auch das klassische Fenster ab Windows 10 – es rundet Truecolor auf 16 Farben) und Fenster ≥ 74×20.
 Ab 0.1.3 auch direkt nach der Installation: `install.ps1` ruft `simple welcome` auf (still, kein Hinweis).
 `SIMPLE_HUB_NO_INTRO` schaltet sie ab (`simple intro` zeigt sie trotzdem).

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "hub": {
-    "version": "0.1.3",
-    "url": "https://github.com/Flamecodes1/simple-hub/releases/download/hub-v0.1.3/simple.ps1",
-    "sha256": "33b0048cce38b75d946fdec5265dd8745deb1aaba99c0c240ef631c8e6897ebf"
+    "version": "0.1.5",
+    "url": "https://github.com/Flamecodes1/simple-hub/releases/download/hub-v0.1.5/simple.ps1",
+    "sha256": "458fe09eec57291dfb2129d3214d0995e7fba8a8a0c23a72e0ef25454580952b"
   },
   "apps": [
     {
