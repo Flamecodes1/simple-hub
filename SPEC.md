@@ -76,7 +76,15 @@ Leerzeichen (`simple-upload-0.1.0-setup.exe`), weil GitHub Leerzeichen umbenennt
 ## Befehle
 
 `simple` (Pfeiltasten-Auswahl, nur wenn ein echtes Terminal da ist, sonst Hilfe) · `list` ·
-`install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `help` · `version` · `intro`.
+`install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `name [Name|-]` · `help` · `version` · `intro`.
+
+Gemeinsamer Name (ab 0.1.7): `%LOCALAPPDATA%\SimpleApps\profil.json` = `{"name":"Michi"}` (UTF-8,
+getrimmt, max. 40 Zeichen, sonst nichts Persönliches; andere Felder bleiben beim Schreiben erhalten).
+Fehlt die Datei, fragt der Hub einmal – nur interaktiv, nach der Startanimation bei `simple` und bei
+`simple welcome`. Leerer Name = bewusst ohne Namen (nicht erneut fragen). `simple name` fragt neu
+(Enter behält, `-` = ohne), `simple name Max` setzt direkt, ohne Terminal zeigt es nur den Namen.
+`simple list` und die Auswahl zeigen „Hallo, <Name>“. Test-Umleitung: `SIMPLE_PROFILE`. Die Apps lesen
+dieselbe Datei und schreiben Änderungen zurück. `simple uninstall hub` lässt die Datei stehen.
 
 Startanimation (ab 0.1.5): vor der Auswahl, wenn `simple` allein eingegeben wird. Ablauf (Michis Wunsch):
 1. Über die ganze Breite wächst ein Garten: Bodenlinie, geschwungene Stiele mit Blättern (`< >`), dann

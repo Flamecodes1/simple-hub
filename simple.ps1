@@ -11,10 +11,12 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.6'
+$HubVersion     = '0.1.7'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
 $HubHome        = if ($env:SIMPLE_HUB_HOME) { $env:SIMPLE_HUB_HOME } else { Join-Path $env:LOCALAPPDATA 'SimpleHub' }
 $Argv           = @($args)
+# Gemeinsames Profil aller Simple-Apps: nur der Name, sonst nichts Persönliches.
+$ProfilePath    = if ($env:SIMPLE_PROFILE) { $env:SIMPLE_PROFILE } else { Join-Path $env:LOCALAPPDATA 'SimpleApps\profil.json' }
 
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 Add-Type -AssemblyName System.Net.Http
@@ -185,6 +187,80 @@ function Read-Json([string]$Path) {
 function Write-Json([string]$Path, $Object) {
     $text = $Object | ConvertTo-Json -Depth 6
     [IO.File]::WriteAllText($Path, $text, (New-Object Text.UTF8Encoding $false))
+}
+
+# ── Name (gemeinsam für alle Simple-Apps) ────────────────────────────────────
+# %LOCALAPPDATA%\SimpleApps\profil.json = {"name":"Michi"}. Fehlt die Datei: noch nie gefragt.
+# Leerer Name: bewusst ohne Namen („Hallo“).
+
+function Get-ProfileName {
+    try { $p = Read-Json $ProfilePath } catch { return $null }
+    if (-not $p -or -not ($p.PSObject.Properties.Name -contains 'name')) { return $null }
+    if ($null -eq $p.name) { return '' }
+    Format-ProfileName ([string]$p.name)
+}
+
+function Format-ProfileName([string]$Name) {
+    $n = (($Name -replace '[\p{C}]', '') -replace '\s+', ' ').Trim()
+    if ($n.Length -gt 40) { $n = $n.Substring(0, 40).TrimEnd() }
+    $n
+}
+
+function Set-ProfileName([string]$Name) {
+    $n = Format-ProfileName $Name
+    $dir = Split-Path -Parent $ProfilePath
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $obj = $null
+    try { $obj = Read-Json $ProfilePath } catch { $obj = $null }
+    if (-not ($obj -is [System.Management.Automation.PSCustomObject])) { $obj = [pscustomobject]@{} }
+    if ($obj.PSObject.Properties.Name -contains 'name') { $obj.name = $n } else { $obj | Add-Member -NotePropertyName name -NotePropertyValue $n }
+    $tmp = $ProfilePath + '.tmp'
+    Write-Json $tmp $obj
+    Move-Item -LiteralPath $tmp -Destination $ProfilePath -Force
+    $n
+}
+
+function Read-ProfileName([string]$Current) {
+    if ($Current) { Say-Parts '  ' Gray 'Wie heißt du?' White ('  (Enter = ' + $Current + ' behalten, - = ohne Namen)') DarkGray }
+    else { Say-Parts '  ' Gray 'Wie heißt du?' White '  (für alle Simple-Apps · Enter = ohne Namen)' DarkGray }
+    $in = Read-Host '  Name'
+    if ($Current -and -not $in.Trim()) { return $Current }
+    if ($in.Trim() -eq '-') { $in = '' }
+    Set-ProfileName $in
+}
+
+function Get-Greeting([string]$Name) { if ($Name) { 'Hallo, ' + $Name } else { '' } }
+
+# Einmal fragen, wenn es noch keinen Namen gibt (nur im Fenster, nie in Skripten).
+function Confirm-ProfileName {
+    if (-not $Interactive) { return }
+    if ($null -ne (Get-ProfileName)) { return }
+    Say ''
+    $n = Read-ProfileName ''
+    Say ''
+    if ($n) { Step $Sym.Ok Green ('Hallo, ' + $n + '!') 'Alle Simple-Apps sprechen dich jetzt so an.' }
+    else { Step $Sym.Ok Green 'Alles klar' 'Ohne Namen. Ändern: simple name' }
+}
+
+function Invoke-Name([string]$Arg) {
+    $cur = Get-ProfileName
+    if ($Arg) {
+        $n = Set-ProfileName $(if ($Arg.Trim() -eq '-') { '' } else { $Arg })
+    } elseif ($Interactive) {
+        Say ''
+        $n = Read-ProfileName ([string]$cur)
+    } else {
+        Say ''
+        if ($cur) { Step $Sym.On Cyan 'Name' $cur } else { Step $Sym.Off DarkGray 'Name' 'keiner' }
+        Say ''
+        Say '  Ändern: simple name <Name>   ohne Namen: simple name -' DarkGray
+        Say ''
+        return
+    }
+    Say ''
+    if ($n) { Step $Sym.Ok Green 'Name' ($n + '  ' + $Sym.Dot + '  gilt für alle Simple-Apps') }
+    else { Step $Sym.Ok Green 'Name' 'ohne Namen' }
+    Say ''
 }
 
 function ConvertTo-Ver([string]$Text) {
@@ -556,6 +632,8 @@ function Show-List {
     $apps = @($cat.apps)
     Say ''
     Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $Sym.Dot + '  ' + $apps.Count + ' Apps') DarkGray
+    $hi = Get-Greeting (Get-ProfileName)
+    if ($hi) { Say ('  ' + $hi) Gray }
     Say ''
     foreach ($a in $apps) { Write-AppRow $a (Get-AppState $a) $false $false; Write-Host '' }
     Say ''
@@ -604,6 +682,7 @@ function Show-Help {
         @('simple update [app]', 'Updates holen (ohne App: alle + Simple Hub)'),
         @('simple uninstall <app>', 'App entfernen'),
         @('simple info <app>', 'Details zu einer App'),
+        @('simple name [Name]', 'deinen Namen für alle Simple-Apps'),
         @('simple uninstall hub', 'Simple Hub selbst entfernen'),
         @('simple intro', 'Startanimation nochmal zeigen')
     )
@@ -636,6 +715,8 @@ function Invoke-Picker([bool]$AfterIntro) {
         Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $Sym.Dot + '  ' + $Sym.Up + $Sym.Down + ' wählen') DarkGray
         Say ''
     }
+    $hi = Get-Greeting (Get-ProfileName)
+    if ($hi) { Say ('  ' + $hi) Gray; Say '' }
     Show-HubHint $cat
     $lines = $n + 2
     for ($i = 0; $i -lt $lines; $i++) { Write-Host '' }
@@ -1129,8 +1210,9 @@ function Invoke-Main([string[]]$A) {
     $cmd = if ($A.Count) { $A[0].ToLowerInvariant() } else { '' }
     $rest = if ($A.Count -gt 1) { ($A[1..($A.Count - 1)]) -join ' ' } else { '' }
     switch -Regex ($cmd) {
-        '^$'                          { if ($Interactive) { Invoke-Picker (Show-Intro $false) } else { Show-Help }; break }
-        '^welcome$'                   { [void](Show-Intro $false); break }   # nach der Installation, still
+        '^$'                          { if ($Interactive) { $shown = Show-Intro $false; Confirm-ProfileName; Invoke-Picker $shown } else { Show-Help }; break }
+        '^welcome$'                   { [void](Show-Intro $false); Confirm-ProfileName; break }   # nach der Installation, still
+        '^(name|ich)$'                { Invoke-Name $rest; break }
         '^intro$' {
             if (-not (Show-Intro $true)) { Say ''; Say '  Die Startanimation braucht ein Fenster mit Farben, mind. 74 x 20 Zeichen groß.' DarkGray; Say '' }
             break

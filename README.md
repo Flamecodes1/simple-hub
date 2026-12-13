@@ -30,6 +30,7 @@ Danach gibt es im Terminal den Befehl `simple`:
 | `simple update browser` | nur eine App aktualisieren |
 | `simple uninstall browser` | App entfernen |
 | `simple info upload` | Version, Größe, Prüfsumme, Quelle |
+| `simple name` | deinen Namen ändern – gilt für alle Simple-Apps (`simple name Max`, ohne Namen: `simple name -`) |
 | `simple uninstall hub` | Simple Hub selbst entfernen (Apps bleiben) |
 
 App-Namen: `upload`, `browser`, `airplay` (Beta), später `keys`. „Simple Upload“ geht auch.
@@ -38,6 +39,10 @@ Die Startanimation kommt direkt nach der Installation und bei jedem `simple`. Si
 Terminal und im klassischen PowerShell-Fenster (dort mit gröberen Farben), dauert gut 5 Sekunden;
 jede Taste überspringt sie. Ganz ausschalten: `$env:SIMPLE_HUB_NO_INTRO = '1'`
 (dauerhaft: als Benutzer-Umgebungsvariable setzen).
+
+Beim ersten Start fragt der Hub einmal nach deinem Namen. Er landet in
+`%LOCALAPPDATA%\SimpleApps\profil.json` (nur der Name, nichts anderes), und jede Simple-App
+begrüßt dich damit. Enter ohne Eingabe heißt: ohne Namen.
 
 ## Ist das sicher?
 
@@ -56,6 +61,7 @@ jede Taste überspringt sie. Ganz ausschalten: `$env:SIMPLE_HUB_NO_INTRO = '1'`
 | der Befehl | `%LOCALAPPDATA%\SimpleHub\bin\simple.cmd` (startet `simple.ps1`) |
 | das Programm | `%LOCALAPPDATA%\SimpleHub\simple.ps1` |
 | die Apps | jeweils eigener Ordner unter `%LOCALAPPDATA%` (z. B. `Simple Upload`) |
+| dein Name (für alle Apps) | `%LOCALAPPDATA%\SimpleApps\profil.json` |
 | der Katalog | `catalog.json` hier im Repo (online über GitHub) |
 | die Installer | GitHub Releases in diesem Repo |
 
