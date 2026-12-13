@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "hub": {
-    "version": "0.1.5",
-    "url": "https://github.com/Flamecodes1/simple-hub/releases/download/hub-v0.1.5/simple.ps1",
-    "sha256": "458fe09eec57291dfb2129d3214d0995e7fba8a8a0c23a72e0ef25454580952b"
+    "version": "0.1.6",
+    "url": "https://github.com/Flamecodes1/simple-hub/releases/download/hub-v0.1.6/simple.ps1",
+    "sha256": "a3a9af730bad1128e18e8519cbb9a360ec05b8ef382876ce6c483ad63070f30d"
   },
   "apps": [
     {
@@ -85,6 +85,26 @@
       },
       "detect": {
         "displayName": "Simple Keys"
+      }
+    },
+    {
+      "id": "storage",
+      "name": "Simple Storage",
+      "description": "Speicher ansehen, Programme samt Resten entfernen, Temp-Dateien aufräumen und Windows-KI, Telemetrie und Werbung abschalten – immer mit Vorschau und Rückgängig.",
+      "status": "available",
+      "version": "0.1.0",
+      "installer": {
+        "type": "nsis",
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/storage-v0.1.0/simple-storage-0.1.0-setup.exe",
+        "sha256": "27e59ee6b1630f47c0d03b7cdd7e19b7e36c22eed260fee6473abf1f654cd166",
+        "size": 2229167,
+        "silentArgs": [
+          "/S"
+        ],
+        "admin": true
+      },
+      "detect": {
+        "key": "Simple Storage"
       }
     }
   ]

@@ -8,7 +8,9 @@ PowerShell-Einzeiler installiert, aktualisiert und entfernt. Kein Admin, kein Ko
 ## Nicht-Ziele
 
 - Keine grafische Oberfläche (nur Terminal, plus kleine Pfeiltasten-Auswahl).
-- Keine Apps für alle Benutzer / Program Files. Apps, die Admin brauchen, kommen nicht in den Katalog.
+- Grundsatz: keine Apps für alle Benutzer / Program Files. Ausnahme (seit Hub 0.1.6): Apps mit
+  `installer.admin: true` (z. B. Simple Storage, braucht einen Admin-Helfer). Der Hub warnt vorher,
+  Windows fragt per UAC nach; auch `simple uninstall` geht dann über die UAC-Abfrage.
 - Kein eigener Server: Hosting nur über GitHub (Repo + Releases).
 - Kein Code-Signing (die Apps sind unsigniert; Schutz kommt über HTTPS + SHA-256).
 
@@ -53,7 +55,8 @@ PowerShell-Einzeiler installiert, aktualisiert und entfernt. Kein Admin, kein Ko
         "url": "https://github.com/Flamecodes1/simple-hub/releases/download/upload-v0.1.0/simple-upload-0.1.0-setup.exe",
         "sha256": "…",                      // Pflicht, 64 Hex-Zeichen
         "size": 2863803,                    // Bytes; Download bricht ab, wenn deutlich größer
-        "silentArgs": ["/S"]                // optional, sonst Standard je Art
+        "silentArgs": ["/S"],               // optional, sonst Standard je Art
+        "admin": true                       // optional: Installer braucht Admin (UAC-Hinweis, Info zeigt es)
       },
       "detect": { "displayName": "Simple Upload" },  // exakter Name unter …\Uninstall, oder { "key": "{AppId}_is1" }
       "uninstallArgs": ["/S"],              // optional

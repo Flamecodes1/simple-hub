@@ -11,7 +11,7 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.5'
+$HubVersion     = '0.1.6'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
 $HubHome        = if ($env:SIMPLE_HUB_HOME) { $env:SIMPLE_HUB_HOME } else { Join-Path $env:LOCALAPPDATA 'SimpleHub' }
 $Argv           = @($args)
@@ -352,8 +352,15 @@ function Invoke-Installer($App, [string]$File) {
     $I = $App.installer
     if ($I.type -eq 'zip') { Install-Zip $App $File; return }
     $silent = if ($I.silentArgs) { @($I.silentArgs) } else { $DefaultSilent[$I.type] }
-    if ($I.type -eq 'msi') { $p = Start-Hidden 'msiexec.exe' (@('/i', "`"$File`"") + $silent) }
-    else { $p = Start-Hidden $File $silent }
+    if ($I.admin) { Step '!' Yellow 'Admin' 'Windows fragt gleich nach Admin-Rechten – bitte mit Ja bestätigen.' }
+    try {
+        if ($I.type -eq 'msi') { $p = Start-Hidden 'msiexec.exe' (@('/i', "`"$File`"") + $silent) }
+        else { $p = Start-Hidden $File $silent }
+    } catch {
+        if (-not $I.admin) { throw }
+        Step $Sym.Fail Red 'Installiere' 'abgebrochen'
+        Fail "$($App.name) wurde nicht installiert." 'Die App braucht Admin-Rechte. Nochmal versuchen und bei der Windows-Abfrage auf Ja klicken.'
+    }
     $code = Wait-Spin $p 'Installiere' 900 $null
     if ($code -ne 0 -and $code -ne 3010) {
         Step $Sym.Fail Red 'Installiere' "Fehlercode $code"
@@ -427,7 +434,9 @@ function Uninstall-App($App) {
         try { Remove-Item -LiteralPath $inst.Location -Recurse -Force } catch { Fail "$($App.name) läuft gerade." 'Bitte die App schließen und nochmal versuchen.' }
         Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
     } else {
-        if ($inst.Hive -ne 'user') { Fail "$($App.name) ist für alle Benutzer installiert." 'Entfernen über Einstellungen › Apps (braucht Admin-Rechte).' }
+        $admin = $inst.Hive -ne 'user'
+        if ($admin -and -not $App.installer.admin) { Fail "$($App.name) ist für alle Benutzer installiert." 'Entfernen über Einstellungen › Apps (braucht Admin-Rechte).' }
+        if ($admin) { Step '!' Yellow 'Admin' 'Windows fragt gleich nach Admin-Rechten – bitte mit Ja bestätigen.' }
         $type = [string]$App.installer.type
         if ($type -eq 'msi' -or $inst.Uninstall -match 'msiexec') {
             $p = Start-Hidden 'msiexec.exe' @('/x', $inst.Key, '/qn', '/norestart')
@@ -440,7 +449,11 @@ function Uninstall-App($App) {
             $parts = Split-CommandLine $line
             $argList = @($parts[1])
             if (-not $useQuiet) { $argList += $extra }
-            $p = Start-Hidden $parts[0] $argList
+            try { $p = Start-Hidden $parts[0] $argList }
+            catch {
+                if (-not $admin) { throw }
+                Fail "$($App.name) wurde nicht entfernt." 'Nochmal versuchen und bei der Windows-Abfrage auf Ja klicken.'
+            }
         }
         $code = Wait-Spin $p 'Entferne' 300 $null
         if ($code -ne 0 -and $code -ne 3010) { Fail "Das Entfernen ist mit Fehler $code beendet." }
@@ -566,7 +579,8 @@ function Show-Info($App) {
         [void]$rows.Add(@('Installiert', $installed))
         $kind = @{ nsis = 'Setup (NSIS)'; inno = 'Setup (Inno)'; msi = 'MSI-Paket'; zip = 'Portable (ZIP)' }[[string]$I.type]
         $size = if ($I.size) { "  $($Sym.Dot)  " + (Format-Size ([long]$I.size)) } else { '' }
-        [void]$rows.Add(@('Installer', "$kind$size  $($Sym.Dot)  ohne Admin"))
+        $rights = if ($I.admin) { 'braucht Admin (Windows fragt nach)' } else { 'ohne Admin' }
+        [void]$rows.Add(@('Installer', "$kind$size  $($Sym.Dot)  $rights"))
         if ($I.sha256) { [void]$rows.Add(@('SHA-256', ([string]$I.sha256).ToLowerInvariant())) }
         [void]$rows.Add(@('Quelle', [string]$I.url))
     }

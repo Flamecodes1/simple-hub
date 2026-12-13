@@ -16,6 +16,7 @@ param(
         browser = 'C:\Users\fritz\Projects\simple-browser\simple\src-tauri\target\release\bundle\nsis\Simple_0.3.3_x64-setup.exe'
         airplay = 'C:\Users\fritz\Projekte\KI-Projekte\Apps und Tools\simple airplay\installer\Output\SimpleAirPlaySetup.exe'
         keys    = 'C:\Users\fritz\Projects\simple-keys\src-tauri\target\release\bundle\nsis\Simple Keys_0.1.0_x64-setup.exe'
+        storage = 'C:\Users\fritz\Projects\simple-storage\target\release\bundle\nsis\Simple Storage_0.1.0_x64-setup.exe'
     }
 )
 
