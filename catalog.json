@@ -92,12 +92,12 @@
       "name": "Simple Storage",
       "description": "Speicher ansehen, Programme samt Resten entfernen, Temp-Dateien aufräumen und Windows-KI, Telemetrie und Werbung abschalten – immer mit Vorschau und Rückgängig.",
       "status": "available",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "installer": {
         "type": "nsis",
-        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/storage-v0.1.0/simple-storage-0.1.0-setup.exe",
-        "sha256": "27e59ee6b1630f47c0d03b7cdd7e19b7e36c22eed260fee6473abf1f654cd166",
-        "size": 2229167,
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/storage-v0.1.1/simple-storage-0.1.1-setup.exe",
+        "sha256": "96dfcfd0978ce1fa7fd41bd2915b4c96fcfd977b51e7a6a1dd41aaece54bf481",
+        "size": 2229120,
         "silentArgs": [
           "/S"
         ],
