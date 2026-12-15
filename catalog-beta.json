@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "apps": [
+    {
+      "id": "browser-beta",
+      "name": "Simple. Beta",
+      "description": "Die Beta von Simple. – neue Ideen zuerst. Läuft neben dem normalen Browser, mit eigenen Daten.",
+      "status": "soon",
+      "version": "",
+      "installer": {
+        "type": "nsis",
+        "url": "",
+        "sha256": "",
+        "size": 0,
+        "silentArgs": [
+          "/S"
+        ]
+      },
+      "detect": {
+        "key": "Simple Beta"
+      }
+    }
+  ]
+}

@@ -31,6 +31,8 @@ Danach gibt es im Terminal den Befehl `simple`:
 | `simple uninstall browser` | App entfernen |
 | `simple info upload` | Version, Größe, Prüfsumme, Quelle |
 | `simple name` | deinen Namen ändern – gilt für alle Simple-Apps (`simple name Max`, ohne Namen: `simple name -`) |
+| `simple beta` | Beta an: installiert bzw. aktualisiert „Simple. Beta“ – läuft **neben** dem normalen Browser, mit eigenen Daten |
+| `simple beta aus` | Beta-Apps entfernen und Beta aus – deine normalen Apps bleiben unberührt |
 | `simple uninstall hub` | Simple Hub selbst entfernen (Apps bleiben) |
 
 App-Namen: `upload`, `browser`, `airplay` (Beta), später `keys`. „Simple Upload“ geht auch.
@@ -63,6 +65,8 @@ begrüßt dich damit. Enter ohne Eingabe heißt: ohne Namen.
 | die Apps | jeweils eigener Ordner unter `%LOCALAPPDATA%` (z. B. `Simple Upload`) |
 | dein Name (für alle Apps) | `%LOCALAPPDATA%\SimpleApps\profil.json` |
 | der Katalog | `catalog.json` hier im Repo (online über GitHub) |
+| die Beta-Liste | `catalog-beta.json` hier im Repo – liest nur der Hub ab 0.1.8, und nur bei `simple beta` |
+| Beta an/aus | `%LOCALAPPDATA%\SimpleHub\config.json` (`"channel": "beta"`) |
 | die Installer | GitHub Releases in diesem Repo |
 
 ## Für Michi: neue App-Version online stellen

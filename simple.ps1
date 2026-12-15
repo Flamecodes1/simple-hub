@@ -11,8 +11,10 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.7'
+$HubVersion     = '0.1.8'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
+# Betas stehen in einer eigenen Liste – ältere Hubs lesen sie nie (siehe "simple beta").
+$DefaultBetaCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog-beta.json'
 $HubHome        = if ($env:SIMPLE_HUB_HOME) { $env:SIMPLE_HUB_HOME } else { Join-Path $env:LOCALAPPDATA 'SimpleHub' }
 $Argv           = @($args)
 # Gemeinsames Profil aller Simple-Apps: nur der Name, sonst nichts Persönliches.
@@ -299,13 +301,77 @@ function Get-Catalog {
     $cat
 }
 
-function Get-Key([string]$Text) { (($Text -replace '[\s_\-]', '').ToLowerInvariant()) -replace '^simple', '' }
+# ── Beta ─────────────────────────────────────────────────────────────────────
+# "simple beta" schaltet den Beta-Kanal an (config.json: channel = "beta") und installiert
+# alles aus catalog-beta.json. Beta-Apps laufen NEBEN der normalen App (eigene Kennung "<id>-beta").
+# Gleiche Regeln wie sonst: nur HTTPS, SHA-256, keine Admin-Rechte.
+
+function Get-HubConfig {
+    try { $c = Read-Json (Join-Path $HubHome 'config.json') } catch { $c = $null }
+    if ($c -is [System.Management.Automation.PSCustomObject]) { $c } else { $null }
+}
+
+function Set-HubConfig([string]$Name, $Value) {
+    $path = Join-Path $HubHome 'config.json'
+    $obj = Get-HubConfig
+    if (-not $obj) { $obj = [pscustomobject]@{} }
+    $has = $obj.PSObject.Properties.Name -contains $Name
+    if ($null -eq $Value) { if ($has) { $obj.PSObject.Properties.Remove($Name) } }
+    elseif ($has) { $obj.$Name = $Value }
+    else { $obj | Add-Member -NotePropertyName $Name -NotePropertyValue $Value }
+    New-Item -ItemType Directory -Force -Path $HubHome | Out-Null
+    $tmp = $path + '.tmp'
+    Write-Json $tmp $obj
+    Move-Item -LiteralPath $tmp -Destination $path -Force
+}
+
+function Test-BetaOn { $c = Get-HubConfig; [bool]($c -and $c.channel -eq 'beta') }
+
+function Get-BetaCatalogUrl { if ($env:SIMPLE_HUB_BETA_CATALOG) { $env:SIMPLE_HUB_BETA_CATALOG } else { $DefaultBetaCatalog } }
+
+$script:BetaCatalog = $null
+$script:BetaWarned  = $false
+# Beta-Liste laden. $Required: Fehler abbrechen lassen; sonst nur ein kurzer Hinweis und weiter ohne Betas.
+function Get-BetaCatalog([bool]$Required) {
+    if ($script:BetaCatalog) { return $script:BetaCatalog }
+    $url = Get-BetaCatalogUrl
+    $problem = $null; $tooNew = $false
+    try { $cat = (Get-Text $url) | ConvertFrom-Json } catch { $problem = $_.Exception.Message }
+    if (-not $problem -and $cat.schema -ne 1) { $problem = 'schema'; $tooNew = $true }
+    if ($problem) {
+        if ($Required -and $tooNew) { Fail 'Die Beta-Liste ist neuer als dein Simple Hub.' 'Erst simple update ausführen, dann nochmal simple beta.' }
+        if ($Required) { Fail 'Die Beta-Liste ist gerade nicht erreichbar.' ("Internet prüfen und nochmal versuchen.`n" + $url) }
+        if (-not $script:BetaWarned) { $script:BetaWarned = $true; Say ''; Say '  Beta-Liste gerade nicht erreichbar – zeige nur die normalen Apps.' DarkYellow }
+        return $null
+    }
+    # Nur echte Beta-Einträge: Kennung endet auf "-beta", keine Admin-Installer, keine Doppel zu normalen Apps.
+    $stable = @(@((Get-Catalog).apps) | ForEach-Object { [string]$_.id })
+    $apps = @(@($cat.apps) | Where-Object { $_ -and ([string]$_.id) -match '^[a-z0-9]+-beta$' -and -not ($_.installer -and $_.installer.admin) -and $stable -notcontains [string]$_.id })
+    $script:BetaCatalog = [pscustomobject]@{ apps = $apps }
+    $script:BetaCatalog
+}
+
+function Test-BetaApp($App) { ([string]$App.id) -match '-beta$' }
+
+# Alle Apps für Liste/Auswahl/Updates: normale Apps, bei Beta an dazu die Betas.
+function Get-AllApps {
+    $apps = @((Get-Catalog).apps)
+    if (Test-BetaOn) { $b = Get-BetaCatalog $false; if ($b) { $apps += @($b.apps) } }
+    , $apps
+}
+
+function Get-Key([string]$Text) { (($Text -replace '[\s_\-\.]', '').ToLowerInvariant()) -replace '^simple', '' }
 
 function Find-App([string]$Query) {
     if (-not $Query) { Fail 'Welche App?' 'Zum Beispiel: simple install upload' }
     $q = Get-Key $Query
     foreach ($a in @((Get-Catalog).apps)) {
-        if ($a.id -eq $q -or (Get-Key $a.name) -eq $q) { return $a }
+        if ((Get-Key $a.id) -eq $q -or (Get-Key $a.name) -eq $q) { return $a }
+    }
+    # Betas auch finden, wenn der Kanal aus ist (z. B. "simple info browser-beta")
+    if ($q -match 'beta$' -or (Test-BetaOn)) {
+        $b = Get-BetaCatalog $false
+        if ($b) { foreach ($a in @($b.apps)) { if ((Get-Key $a.id) -eq $q -or (Get-Key $a.name) -eq $q) { return $a } } }
     }
     Fail "Keine App namens '$Query'." 'simple list zeigt alle Apps.'
 }
@@ -615,9 +681,17 @@ function Write-AppRow($App, $St, [bool]$Picker, [bool]$Selected) {
     if ($Picker) { Write-Host ($(if ($Selected) { $Sym.Sel } else { ' ' }) + ' ') -ForegroundColor Cyan -NoNewline }
     Write-Host ($mark + ' ') -ForegroundColor $mc -NoNewline
     Write-Host (([string]$App.name).PadRight(18)) -ForegroundColor $nameColor -NoNewline
-    Write-Host (([string]$App.id).PadRight(10)) -ForegroundColor DarkGray -NoNewline
+    Write-Host (([string]$App.id).PadRight($script:IdWidth)) -ForegroundColor DarkGray -NoNewline
     Write-Host ($ver.PadRight(9)) -ForegroundColor DarkGray -NoNewline
     Write-Host $status -ForegroundColor $sc -NoNewline
+    if (Test-BetaApp $App) { Write-Host '  Beta' -ForegroundColor Magenta -NoNewline }
+}
+
+# Breite der Kennungs-Spalte (Betas haben längere Kennungen wie "browser-beta")
+$script:IdWidth = 10
+function Set-IdWidth($Apps) {
+    $m = 0; foreach ($a in @($Apps)) { $m = [Math]::Max($m, ([string]$a.id).Length) }
+    $script:IdWidth = [Math]::Max(10, $m + 2)
 }
 
 function Show-HubHint($Cat) {
@@ -629,9 +703,11 @@ function Show-HubHint($Cat) {
 
 function Show-List {
     $cat = Get-Catalog
-    $apps = @($cat.apps)
+    $apps = Get-AllApps
+    Set-IdWidth $apps
     Say ''
-    Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $Sym.Dot + '  ' + $apps.Count + ' Apps') DarkGray
+    $beta = if (Test-BetaOn) { '  ' + $Sym.Dot + '  Beta an' } else { '' }
+    Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $Sym.Dot + '  ' + @($cat.apps).Count + ' Apps') DarkGray $beta Magenta
     $hi = Get-Greeting (Get-ProfileName)
     if ($hi) { Say ('  ' + $hi) Gray }
     Say ''
@@ -662,11 +738,13 @@ function Show-Info($App) {
         if ($I.sha256) { [void]$rows.Add(@('SHA-256', ([string]$I.sha256).ToLowerInvariant())) }
         [void]$rows.Add(@('Quelle', [string]$I.url))
     }
+    if (Test-BetaApp $App) { [void]$rows.Add(@('Kanal', ('Beta  ' + $Sym.Dot + '  läuft neben der normalen App, eigene Daten'))) }
     if ($App.note) { [void]$rows.Add(@('Hinweis', [string]$App.note)) }
     if ($App.homepage) { [void]$rows.Add(@('Mehr', [string]$App.homepage)) }
     foreach ($r in $rows) { Say-Parts '  ' Gray ($r[0].PadRight(13)) DarkGray $r[1] Gray }
     Say ''
-    $next = switch ($st.State) { 'missing' { "simple install $($App.id)" } 'update' { "simple update $($App.id)" } 'installed' { "simple uninstall $($App.id)" } default { '' } }
+    $next = if (Test-BetaApp $App) { switch ($st.State) { 'missing' { 'simple beta' } 'update' { 'simple beta' } 'installed' { 'simple beta aus' } default { '' } } }
+            else { switch ($st.State) { 'missing' { "simple install $($App.id)" } 'update' { "simple update $($App.id)" } 'installed' { "simple uninstall $($App.id)" } default { '' } } }
     if ($next) { Say ('  ' + $next) DarkGray; Say '' }
 }
 
@@ -683,6 +761,8 @@ function Show-Help {
         @('simple uninstall <app>', 'App entfernen'),
         @('simple info <app>', 'Details zu einer App'),
         @('simple name [Name]', 'deinen Namen für alle Simple-Apps'),
+        @('simple beta', 'Beta an + Beta-Apps installieren/aktualisieren'),
+        @('simple beta aus', 'Beta-Apps entfernen, Beta aus (normale Apps bleiben)'),
         @('simple uninstall hub', 'Simple Hub selbst entfernen'),
         @('simple intro', 'Startanimation nochmal zeigen')
     )
@@ -703,7 +783,8 @@ function Get-PickerHint([string]$State) {
 
 function Invoke-Picker([bool]$AfterIntro) {
     $cat = Get-Catalog
-    $apps = @($cat.apps)
+    $apps = Get-AllApps
+    Set-IdWidth $apps
     $n = $apps.Count
     $states = @{}
     foreach ($a in $apps) { $states[$a.id] = Get-AppState $a }
@@ -1202,6 +1283,38 @@ function Show-Intro([bool]$Force) {
     $true
 }
 
+# ── Beta-Befehl ──────────────────────────────────────────────────────────────
+
+function Invoke-Beta([string]$Arg) {
+    $a = $Arg.Trim().ToLowerInvariant()
+    if (@('', 'an', 'ein', 'on') -contains $a) {
+        $apps = @(@((Get-BetaCatalog $true).apps) | Where-Object { $_.status -eq 'available' })
+        if (-not $apps.Count) {
+            Say ''
+            Step $Sym.Soon DarkGray 'Beta' 'Noch keine Beta verfügbar – später nochmal versuchen.'
+            Say ''
+            return
+        }
+        if (-not (Test-BetaOn)) { Set-HubConfig 'channel' 'beta' }
+        Say ''
+        Step $Sym.On Magenta 'Beta an' 'Beta-Apps laufen neben deinen normalen Apps, mit eigenen Daten.'
+        foreach ($app in $apps) { Install-App $app }
+        Say '  Zurück zu nur normal: simple beta aus' DarkGray
+        Say ''
+        return
+    }
+    if (@('aus', 'off', 'stop') -contains $a) {
+        # Erst alle Betas entfernen; bricht eine ab, bleibt die Beta an (nichts halb erledigt).
+        foreach ($app in @((Get-BetaCatalog $true).apps)) { if (Get-Installed $app) { Uninstall-App $app } }
+        if (Test-BetaOn) { Set-HubConfig 'channel' $null }
+        Say ''
+        Step $Sym.Ok Green 'Beta aus' 'Deine normalen Apps bleiben, wie sie sind.'
+        Say ''
+        return
+    }
+    Fail "Unbekannt: simple beta $Arg" 'simple beta = Beta an und installieren   simple beta aus = zurück zu nur normal'
+}
+
 # ── Start ────────────────────────────────────────────────────────────────────
 
 function Invoke-Main([string[]]$A) {
@@ -1218,7 +1331,14 @@ function Invoke-Main([string[]]$A) {
             break
         }
         '^(list|ls)$'                 { Show-List; break }
-        '^(install|add|i)$'           { Install-App (Find-App $rest) $force; break }
+        '^beta$'                      { Invoke-Beta $rest; break }
+        '^(install|add|i)$' {
+            $app = Find-App $rest
+            # Eine Beta direkt installieren schaltet die Beta an, damit Updates mitkommen.
+            if ((Test-BetaApp $app) -and -not (Test-BetaOn) -and $app.status -eq 'available') { Set-HubConfig 'channel' 'beta' }
+            Install-App $app $force
+            break
+        }
         '^(update|upgrade|up)$' {
             $cat = Get-Catalog
             if ((Get-Key $rest) -eq 'hub') { if (-not (Update-Hub $cat)) { Say ''; Step $Sym.Ok Green 'Simple Hub' "ist aktuell ($HubVersion)"; Say '' }; break }
@@ -1230,7 +1350,7 @@ function Invoke-Main([string[]]$A) {
                 break
             }
             $any = Update-Hub $cat
-            foreach ($app in @($cat.apps)) { if ((Get-AppState $app).State -eq 'update') { Install-App $app; $any = $true } }
+            foreach ($app in (Get-AllApps)) { if ((Get-AppState $app).State -eq 'update') { Install-App $app; $any = $true } }
             if (-not $any) { Say ''; Step $Sym.Ok Green 'Alles aktuell' ''; Say '' }
             break
         }

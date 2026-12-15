@@ -2,23 +2,29 @@
 #
 # Neue App-Version:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -App upload -Version 0.1.0 -File "...\Simple Upload_0.1.0_x64-setup.exe"
+# Neue Beta-Version (steht in catalog-beta.json, Kennung endet auf -beta):
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -Beta -App browser-beta -Version 0.4.0 -File "...\Simple Beta_0.4.0_x64-setup.exe"
 # Neue Version von Simple Hub selbst (Version steht oben in simple.ps1):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -Hub
 #
 # Was passiert: Datei nach dist\ kopieren (mit sauberem Namen), SHA-256 + Größe berechnen,
-# catalog.json aktualisieren. Online geht es erst mit den angezeigten gh-Befehlen + git push.
+# catalog.json (bzw. catalog-beta.json) aktualisieren. Online geht es erst mit den angezeigten gh-Befehlen + git push.
 
 param(
     [string]$App,
     [string]$Version,
     [string]$File,
     [switch]$Hub,
+    [switch]$Beta,
     [string]$Repo = 'Flamecodes1/simple-hub'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$catalogPath = Join-Path $root 'catalog.json'
+if ($Beta -and $Hub) { throw '-Beta und -Hub gehen nicht zusammen (der Hub hat keine Beta).' }
+if ($Beta -and $App -notmatch '^[a-z0-9]+-beta$') { throw 'Beta-Kennungen enden auf -beta, z. B. browser-beta.' }
+$catalogName = if ($Beta) { 'catalog-beta.json' } else { 'catalog.json' }
+$catalogPath = Join-Path $root $catalogName
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
@@ -67,8 +73,9 @@ if ($Hub) {
 } else {
     if (-not $App -or -not $Version -or -not $File) { throw 'Bitte -App, -Version und -File angeben (oder -Hub).' }
     $entry = @($cat.apps | Where-Object { $_.id -eq $App })[0]
-    if (-not $entry) { throw "App '$App' steht nicht in catalog.json." }
-    if (-not $entry.installer) { throw "'$App' hat noch keinen installer-Block in catalog.json (Art: nsis/inno/msi/zip) – bitte zuerst eintragen." }
+    if (-not $entry) { throw "App '$App' steht nicht in $catalogName." }
+    if (-not $entry.installer) { throw "'$App' hat noch keinen installer-Block in $catalogName (Art: nsis/inno/msi/zip) – bitte zuerst eintragen." }
+    if ($Beta -and $entry.installer.admin) { throw 'Betas dürfen keine Admin-Rechte brauchen.' }
     $ext = [IO.Path]::GetExtension($File).ToLowerInvariant()
     $asset = if ($ext -eq '.zip') { "simple-$App-$Version.zip" } else { "simple-$App-$Version-setup$ext" }
     $target = Join-Path $dist $asset
@@ -84,10 +91,10 @@ if ($Hub) {
 }
 
 [IO.File]::WriteAllText($catalogPath, (Format-Json ($cat | ConvertTo-Json -Depth 8)), (New-Object Text.UTF8Encoding $false))
-Write-Host '  + catalog.json aktualisiert' -ForegroundColor DarkGray
+Write-Host "  + $catalogName aktualisiert" -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '  Online stellen (erst nach OK!):' -ForegroundColor Yellow
 foreach ($c in $commands) { Write-Host "    $c" -ForegroundColor Gray }
-Write-Host '    git add catalog.json && git commit -m "catalog: ..." && git push' -ForegroundColor Gray
+Write-Host "    git add $catalogName && git commit -m `"catalog: ...`" && git push" -ForegroundColor Gray
 Write-Host ''
-Write-Host '  Reihenfolge: zuerst den Release hochladen, DANN catalog.json pushen.' -ForegroundColor DarkGray
+Write-Host "  Reihenfolge: zuerst den Release hochladen, DANN $catalogName pushen." -ForegroundColor DarkGray

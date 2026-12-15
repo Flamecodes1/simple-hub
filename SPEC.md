@@ -76,7 +76,20 @@ Leerzeichen (`simple-upload-0.1.0-setup.exe`), weil GitHub Leerzeichen umbenennt
 ## Befehle
 
 `simple` (Pfeiltasten-Auswahl, nur wenn ein echtes Terminal da ist, sonst Hilfe) · `list` ·
-`install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `name [Name|-]` · `help` · `version` · `intro`.
+`install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `name [Name|-]` · `beta [aus]` · `help` · `version` · `intro`.
+
+Beta-Kanal (ab 0.1.8): eigene Liste `catalog-beta.json` (gleiches schema 1, nur `apps`), Standard
+`https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog-beta.json`, Test: `SIMPLE_HUB_BETA_CATALOG`.
+Ältere Hubs lesen sie nie – die normale Liste bleibt unberührt. Angenommen werden nur Einträge mit Kennung
+`<name>-beta`, ohne `installer.admin` und ohne Doppel zu normalen Kennungen. Beta-Apps laufen NEBEN der
+normalen App (eigener UNINSTKEY, eigener Ordner, eigene Daten), z. B. `browser-beta` = „Simple. Beta“
+(`detect.key "Simple Beta"`). `simple beta` schreibt `"channel": "beta"` in `config.json` (andere Felder bleiben)
+und installiert/aktualisiert alle verfügbaren Betas; ohne verfügbare Beta: „Noch keine Beta verfügbar“, nichts
+wird umgeschaltet. `simple beta aus` entfernt alle installierten Betas und löscht `channel` erst danach (bricht
+eine Deinstallation ab, bleibt die Beta an). Bei Beta an zeigen `list`/Auswahl/`update` die Betas mit
+(Markierung „Beta“), sonst nicht; ist die Beta-Liste dann nicht erreichbar, nur ein Hinweis. `install <id>-beta`
+schaltet die Beta ebenfalls an. Releases: `tools\release.ps1 -Beta -App browser-beta …`, Tag
+`browser-beta-v<Version>`, Versionen rein numerisch. Der Hub selbst hat keine Beta.
 
 Gemeinsamer Name (ab 0.1.7): `%LOCALAPPDATA%\SimpleApps\profil.json` = `{"name":"Michi"}` (UTF-8,
 getrimmt, max. 40 Zeichen, sonst nichts Persönliches; andere Felder bleiben beim Schreiben erhalten).
