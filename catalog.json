@@ -30,12 +30,12 @@
       "name": "Simple.",
       "description": "Privater Browser ohne Werbung – mit Chrome-Erweiterungen, Startseiten-Widgets, Gaming-Modus und Sync-Party zum gemeinsamen YouTube-Schauen.",
       "status": "available",
-      "version": "0.5.6",
+      "version": "0.5.9",
       "installer": {
         "type": "nsis",
-        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/browser-v0.5.6/simple-browser-0.5.6-setup.exe",
-        "sha256": "9245f218d67ca6d2c085207dcb701e42bf8d2bd42c896043c129c0e679f7a005",
-        "size": 12543498,
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/browser-v0.5.9/simple-browser-0.5.9-setup.exe",
+        "sha256": "b20be00cafadd52dbfd348bba09981ef42ae39826db76f5ebcc544480bf67822",
+        "size": 13438022,
         "silentArgs": [
           "/S"
         ]
