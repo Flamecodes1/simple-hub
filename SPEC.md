@@ -99,21 +99,22 @@ Fehlt die Datei, fragt der Hub einmal – nur interaktiv, nach der Startanimatio
 `simple list` und die Auswahl zeigen „Hallo, <Name>“. Test-Umleitung: `SIMPLE_PROFILE`. Die Apps lesen
 dieselbe Datei und schreiben Änderungen zurück. `simple uninstall hub` lässt die Datei stehen.
 
-Startanimation (ab 0.1.5): vor der Auswahl, wenn `simple` allein eingegeben wird. Ablauf (Michis Wunsch):
-1. Über die ganze Breite wächst ein Garten: Bodenlinie, geschwungene Stiele mit Blättern (`< >`), dann
-   gehen verschiedene Blumen auf (Kirschblüte, Margerite, Stern, Dahlie, dazwischen Knospen) – aus
-   Code-Zeichen mit hellem Rand (`*%#@`) und feiner Füllung (`.:-=+`), Wispr-Pastellfarben wie in
-   Simple Upload/Browser, leicht drehend, Blütenblätter wehen. Danach verblasst der Garten.
-2. „Simple Hub“ (8 Zeilen hoch, mittig) entsteht aus flackerndem Code, rastet mit weißem Blitz ein,
-   bekommt einen Punkt-Schatten. In Fenstern unter 79 Zeichen nur „Simple“.
-3. Aus der Unterkante wachsen Äste (`│╭╮╯╰─`, leuchtende Spitze) zu je einem Knoten pro App, die Namen
-   tippen sich ein, Lichtpulse laufen. Dann werden die Namen gelöscht und die Äste ziehen sich zurück.
-4. Ein Lichtschimmer läuft über den Schriftzug. Übrig bleibt „Simple Hub“, darunter die Auswahl.
-Die Apps kommen aus dem Katalog (Name ohne „Simple“ davor; ohne Internet die bekannten vier), neue
-Apps erscheinen also von selbst. Bei vielen Apps rücken die Knoten enger, Namen werden mit „…“
-gekürzt und die Folge wird schneller – es passt immer ins Fenster (getestet bis 14 Apps).
-Bild bis 120 Zeichen breit (mehr Blumen in breiten Fenstern). ≈ 5,3 s, jede Taste überspringt. Nur wenn interaktiv, VT-fähig (`$Host.UI.SupportsVirtualTerminal`,
-auch das klassische Fenster ab Windows 10 – es rundet Truecolor auf 16 Farben) und Fenster ≥ 74×20.
+Startanimation (seit 23.12.2026 neu, Look wie der Simple Browser): vor der Auswahl, wenn `simple` allein
+eingegeben wird. Ablauf:
+1. Der Pastell-Punkt (Verlauf lavendel, pfirsich, mint) fällt ins Bild, federt und schreibt „Simple Hub“ in
+   Schreibschrift. Frische Tinte leuchtet pastell und trocknet zu fast weiß. Der i-Punkt fehlt noch.
+2. Er springt unter die Schrift und teilt sich: ein kleiner Punkt je App, darunter der Name.
+3. Alle springen zurück und werden zusammen der i-Punkt. Zwei Ringe, ein Schimmer läuft durch die Schrift.
+   Übrig bleibt „Simple Hub“, darunter die Auswahl.
+Die Apps kommen aus dem Katalog (Name ohne „Simple“ davor; ohne Internet fünf bekannte), neue Apps
+erscheinen also von selbst. Zu lange Namen: nur das erste Wort, notfalls mit „…“ (getestet bis 14 Apps).
+Technik: Der Schriftzug ist vorgerechnet (`$IntroWordBig` 85×11 und `$IntroWordSmall` 71×9 Zellen, aus
+Dancing Script, SIL Open Font License, Schreibweg aus dem Simple Browser). Jede Zelle hat Form, zwei
+Helligkeiten und eine Schreibzeit. `Get-IntroShapes` sagt, wo Punkte und Ringe sind, `Render-Intro` gibt
+nur geänderte Zellen aus. Windows Terminal: Viertelblöcke (`$Rich`), sonst halbe Blöcke, weil Consolas
+keine Viertel hat. Auf dem HP im Mittel rund 6 ms je Bild, 60 Bilder pro Sekunde.
+≈ 6 s, jede Taste überspringt. Nur wenn interaktiv, VT-fähig (`$Host.UI.SupportsVirtualTerminal`) und
+Fenster ≥ 74×20; die große Schrift ab 92×28.
 Ab 0.1.3 auch direkt nach der Installation: `install.ps1` ruft `simple welcome` auf (still, kein Hinweis).
 `SIMPLE_HUB_NO_INTRO` schaltet sie ab (`simple intro` zeigt sie trotzdem).
 
