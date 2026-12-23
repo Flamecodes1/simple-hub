@@ -52,8 +52,8 @@ begrüßt dich damit. Enter ohne Eingabe heißt: ohne Namen.
 - **Jede Datei wird geprüft**, bevor sie startet: Ihr SHA-256-Fingerabdruck muss genau zu dem im
   Katalog passen. Passt er nicht, wird die Datei gelöscht und nichts ausgeführt.
 - **Keine Admin-Rechte.** Alles landet in deinem Benutzerordner (`%LOCALAPPDATA%`), der Befehl
-  `simple` wird nur in *deinen* PATH eingetragen. Einzige Ausnahme ist Simple Storage: Diese App
-  braucht Admin-Rechte. Der Hub sagt das vorher, und Windows fragt einmal nach.
+  `simple` wird nur in *deinen* PATH eingetragen. Ausnahmen sind Simple Storage und
+  „Tweaks zurücksetzen“: Beide brauchen Admin-Rechte. Der Hub sagt das vorher, und Windows fragt einmal nach.
 - Keine Passwörter oder Tokens im Code.
 
 ## Wo liegt was?

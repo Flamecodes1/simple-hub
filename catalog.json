@@ -106,6 +106,27 @@
       "detect": {
         "key": "Simple Storage"
       }
+    },
+    {
+      "id": "tweaks",
+      "name": "Tweaks zurücksetzen ",
+      "description": "Macht alle Windows-Tweaks von Simple Storage auf einmal rückgängig, ohne Wiederherstellungspunkt. Entfernte Apps kommen aus dem Bestand von Windows zurück.",
+      "status": "available",
+      "version": "0.1.0",
+      "note": "Beta – echtes Zurücksetzen noch nicht getestet",
+      "installer": {
+        "type": "nsis",
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/tweaks-v0.1.0/simple-tweaks-0.1.0-setup.exe",
+        "sha256": "0f0fdf4cb0fad63b445e74fbb18551e1b3df69bc1770ded0c4a879292c24675b",
+        "size": 1991858,
+        "silentArgs": [
+          "/S"
+        ],
+        "admin": true
+      },
+      "detect": {
+        "key": "Tweaks zurücksetzen"
+      }
     }
   ]
 }
