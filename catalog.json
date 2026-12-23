@@ -49,13 +49,13 @@
       "name": "Simple AirPlay",
       "description": "iPhone-Bildschirm und Musik per AirPlay auf den PC.",
       "status": "available",
-      "version": "1.0.1",
+      "version": "1.2.0",
       "note": "Beta – noch nicht mit einem echten iPhone getestet",
       "installer": {
         "type": "inno",
-        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/airplay-v1.0.1/simple-airplay-1.0.1-setup.exe",
-        "sha256": "11695e7124ece4f31ee3cf276523a5a849cb97a921eb701c3f71b6aadb946702",
-        "size": 77099812,
+        "url": "https://github.com/Flamecodes1/simple-hub/releases/download/airplay-v1.2.0/simple-airplay-1.2.0-setup.exe",
+        "sha256": "aab67b999c6c207070e63e89cf7b0bdc49e5793eddb88e628a13ad1c24815753",
+        "size": 77197399,
         "silentArgs": [
           "/VERYSILENT",
           "/SUPPRESSMSGBOXES",
