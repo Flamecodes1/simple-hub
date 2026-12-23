@@ -99,7 +99,7 @@ Fehlt die Datei, fragt der Hub einmal – nur interaktiv, nach der Startanimatio
 `simple list` und die Auswahl zeigen „Hallo, <Name>“. Test-Umleitung: `SIMPLE_PROFILE`. Die Apps lesen
 dieselbe Datei und schreiben Änderungen zurück. `simple uninstall hub` lässt die Datei stehen.
 
-Startanimation (seit 23.12.2026 neu, Look wie der Simple Browser): vor der Auswahl, wenn `simple` allein
+Startanimation (neu seit Hub 0.1.9, Look wie der Simple Browser): vor der Auswahl, wenn `simple` allein
 eingegeben wird. Ablauf:
 1. Der Pastell-Punkt (Verlauf lavendel, pfirsich, mint) fällt ins Bild, federt und schreibt „Simple Hub“ in
    Schreibschrift. Frische Tinte leuchtet pastell und trocknet zu fast weiß. Der i-Punkt fehlt noch.
