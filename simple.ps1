@@ -11,7 +11,7 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.9'
+$HubVersion     = '0.1.10'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
 # Betas stehen in einer eigenen Liste – ältere Hubs lesen sie nie (siehe "simple beta").
 $DefaultBetaCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog-beta.json'
