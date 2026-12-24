@@ -35,7 +35,7 @@ Danach gibt es im Terminal den Befehl `simple`:
 | `simple beta aus` | Beta-Apps entfernen und Beta aus – deine normalen Apps bleiben unberührt |
 | `simple uninstall hub` | Simple Hub selbst entfernen (Apps bleiben) |
 
-App-Namen: `upload`, `browser`, `airplay` (Beta), später `keys`. „Simple Upload“ geht auch.
+App-Namen: `upload`, `browser`, `airplay`, später `keys`. „Simple Upload“ geht auch.
 
 Die Startanimation kommt direkt nach der Installation und bei jedem `simple`. Sie läuft in Windows
 Terminal und im klassischen PowerShell-Fenster (dort etwas gröber), dauert rund 6 Sekunden;

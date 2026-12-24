@@ -150,7 +150,7 @@ Fortschrittsbalken mit Prozent und MB beim Laden. Keine Emojis, keine Banner.
 - **Simple AirPlay (entschieden 2026-12-10):** die neue .NET-9-Version aus
   `Projekte\KI-Projekte\Apps und Tools\simple airplay`. Inno-Setup auf `PrivilegesRequired=lowest`
   umgestellt (Version 1.0.1, Firewall-Regeln nur noch mit `/ALLUSERS` als Admin; sonst fragt Windows
-  beim ersten Start). Im Katalog als „Beta“, weil nie mit echtem iPhone getestet.
+  beim ersten Start). Bis 1.2.0 als „Beta“ im Katalog, seit 1.2.1 auf Michis Wunsch normal (Test mit echtem iPhone steht noch aus).
 - **Simple Audio:** fürs Erste weggelassen (Michi).
 - **Simple Keys:** im Katalog als „bald“, wird gerade neu in Rust gebaut.
 - PowerShell 7 ist auf diesem PC nicht installiert → bisher nur mit 5.1 getestet.
