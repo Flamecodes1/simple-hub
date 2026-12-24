@@ -108,13 +108,18 @@ eingegeben wird. Ablauf:
    Übrig bleibt „Simple Hub“, darunter die Auswahl.
 Die Apps kommen aus dem Katalog (Name ohne „Simple“ davor; ohne Internet fünf bekannte), neue Apps
 erscheinen also von selbst. Zu lange Namen: nur das erste Wort, notfalls mit „…“ (getestet bis 14 Apps).
-Technik: Der Schriftzug ist vorgerechnet (`$IntroWordBig` 85×11 und `$IntroWordSmall` 71×9 Zellen, aus
-Dancing Script, SIL Open Font License, Schreibweg aus dem Simple Browser). Jede Zelle hat Form, zwei
-Helligkeiten und eine Schreibzeit. `Get-IntroShapes` sagt, wo Punkte und Ringe sind, `Render-Intro` gibt
-nur geänderte Zellen aus. Windows Terminal: Viertelblöcke (`$Rich`), sonst halbe Blöcke, weil Consolas
-keine Viertel hat. Auf dem HP im Mittel rund 6 ms je Bild, 60 Bilder pro Sekunde.
+Technik: Der Schriftzug ist vorgerechnet (`$IntroWordBig` 104×13, `$IntroWordMid` 85×10 und
+`$IntroWordSmall` 71×9 Zellen, aus Dancing Script, SIL Open Font License, Schreibweg aus dem Simple Browser).
+Jede Zelle hat eine Schreibzeit und je Stufe ein Zeichen. Alles hat harte Kanten in voller Farbe, keine
+halbhellen Ränder (die wirkten unscharf). `Get-IntroShapes` sagt, wo Punkte und Ringe sind, `Render-Intro`
+gibt nur geänderte Zellen aus. `$IntroEdge` ist der Rand eines runden Punkts: Zeichen für 32 Richtungen ×
+17 Abstände, gespiegelt gleich. Ruhende Punkte sitzen genau in der Mitte einer Zelle, sonst werden sie schief.
+Drei Stufen (`Get-IntroLevel`): 2 = Sechstel und schräge Kanten (U+1FB00–1FB8B), nur Windows Terminal ab
+1.25, das zeichnet sie selbst; 1 = Viertel (andere moderne Terminals); 0 = halbe Blöcke (klassisches
+Fenster, Consolas hat keine Viertel). Zum Testen: `SIMPLE_HUB_INTRO_LEVEL=0|1|2`.
+Auf dem HP im Mittel rund 5 ms je Bild, 60 Bilder pro Sekunde.
 ≈ 6 s, jede Taste überspringt. Nur wenn interaktiv, VT-fähig (`$Host.UI.SupportsVirtualTerminal`) und
-Fenster ≥ 74×20; die große Schrift ab 92×28.
+Fenster ≥ 74×20; die mittlere Schrift ab 92×27, die große ab 108×30.
 Ab 0.1.3 auch direkt nach der Installation: `install.ps1` ruft `simple welcome` auf (still, kein Hinweis).
 `SIMPLE_HUB_NO_INTRO` schaltet sie ab (`simple intro` zeigt sie trotzdem).
 
