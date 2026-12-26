@@ -7,7 +7,7 @@ PowerShell-Einzeiler installiert, aktualisiert und entfernt. Kein Admin, kein Ko
 
 ## Nicht-Ziele
 
-- Keine grafische Oberfläche (nur Terminal, plus kleine Pfeiltasten-Auswahl).
+- Keine grafische Oberfläche (nur Terminal, mit einer Seite zum Auswählen).
 - Grundsatz: keine Apps für alle Benutzer / Program Files. Ausnahme (seit Hub 0.1.6): Apps mit
   `installer.admin: true` (z. B. Simple Storage, braucht einen Admin-Helfer). Der Hub warnt vorher,
   Windows fragt per UAC nach; auch `simple uninstall` geht dann über die UAC-Abfrage.
@@ -75,8 +75,20 @@ Leerzeichen (`simple-upload-0.1.0-setup.exe`), weil GitHub Leerzeichen umbenennt
 
 ## Befehle
 
-`simple` (Pfeiltasten-Auswahl, nur wenn ein echtes Terminal da ist, sonst Hilfe) · `list` ·
+`simple` (öffnet die Hub-Seite, nur wenn ein echtes Terminal da ist, sonst Hilfe) · `list` · `start <app>` ·
 `install <app> [--force]` · `update [app|hub]` · `uninstall <app|hub>` · `info <app>` · `name [Name|-]` · `beta [aus]` · `help` · `version` · `intro`.
+
+Hub-Seite (ab 0.2.0, `Invoke-Hub` und `Invoke-Picker`): eigene Seite im zweiten Bildschirmpuffer (`?1049`), bleibt
+offen bis `q`, Esc oder Strg+C. Oben der Schriftzug, darunter Begrüßung, Apps, Beschreibung, Meldung, Tasten.
+- Enter: fehlt → installieren, Update → aktualisieren, installiert → öffnen. `o` öffnen, `u` alles aktualisieren
+  (Apps und Hub, eine fehlgeschlagene App hält die anderen nicht auf), Entf entfernen (fragt mit j/n), `i` Info.
+- Aktualisiert sich der Hub selbst, startet er danach neu. Nach dem Schließen steht im Fenster, was passiert ist.
+- Jede App behält ihre Farbe aus der Animation (`Get-AppColor`). `Set-HubLayout` verteilt die Zeilen: Wird es eng,
+  fallen erst Abstände weg, dann der Schriftzug, zuletzt rollt die Liste (geprüft bis 34×7). Nach dem Ziehen am
+  Fenster rechnet `Set-HubWord` den Schriftzug neu.
+- Starten (`Get-LaunchPath`): bei zip `launch` aus dem Katalog, sonst das Programm aus `DisplayIcon` (nur `.exe` im
+  Installationsordner, nie ein Uninstaller), sonst die Verknüpfung im Startmenü.
+- Ohne Farbcodes gibt es nur die einfache Liste (`Show-List`).
 
 Beta-Kanal (ab 0.1.8): eigene Liste `catalog-beta.json` (gleiches schema 1, nur `apps`), Standard
 `https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog-beta.json`, Test: `SIMPLE_HUB_BETA_CATALOG`.
@@ -118,7 +130,8 @@ Drei Stufen (`Get-IntroLevel`): 2 = Sechstel und schräge Kanten (U+1FB00–1FB8
 1.25, das zeichnet sie selbst; 1 = Viertel (andere moderne Terminals); 0 = halbe Blöcke (klassisches
 Fenster, Consolas hat keine Viertel). Zum Testen: `SIMPLE_HUB_INTRO_LEVEL=0|1|2`.
 Auf dem HP im Mittel rund 5 ms je Bild, 60 Bilder pro Sekunde.
-≈ 6 s, jede Taste überspringt. Nur wenn interaktiv, VT-fähig (`$Host.UI.SupportsVirtualTerminal`) und
+Einmal am Tag und nach einem Hub-Update ganz (≈ 6 s), sonst kurz (≈ 1,2 s, ohne die App-Punkte). Gemerkt wird das
+in `config.json` unter `intro` („Tag|Version|Anzahl Apps“). Jede Taste überspringt. Nur wenn interaktiv, VT-fähig (`$Host.UI.SupportsVirtualTerminal`) und
 Fenster ≥ 74×20; die mittlere Schrift ab 92×27, die große ab 108×30.
 Ab 0.1.3 auch direkt nach der Installation: `install.ps1` ruft `simple welcome` auf (still, kein Hinweis).
 `SIMPLE_HUB_NO_INTRO` schaltet sie ab (`simple intro` zeigt sie trotzdem).
@@ -152,5 +165,4 @@ Fortschrittsbalken mit Prozent und MB beim Laden. Keine Emojis, keine Banner.
   umgestellt (Version 1.0.1, Firewall-Regeln nur noch mit `/ALLUSERS` als Admin; sonst fragt Windows
   beim ersten Start). Bis 1.2.0 als „Beta“ im Katalog, seit 1.2.1 auf Michis Wunsch normal (Test mit echtem iPhone steht noch aus).
 - **Simple Audio:** fürs Erste weggelassen (Michi).
-- **Simple Keys:** im Katalog als „bald“, wird gerade neu in Rust gebaut.
 - PowerShell 7 ist auf diesem PC nicht installiert → bisher nur mit 5.1 getestet.

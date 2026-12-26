@@ -60,4 +60,5 @@ simple list; simple install upload --force; simple install browser; simple unins
 - Simple AirPlay: `C:\Users\fritz\Projekte\KI-Projekte\Apps und Tools\simple airplay` → `build\publish.ps1`, dann
   `iscc installer\SimpleAirPlay.iss` → `installer\Output\SimpleAirPlaySetup.exe` (Inno, pro Benutzer).
   In der Registry heißt sie `Simple AirPlay`; auf Michis PC liegen zusätzlich alte Admin-Installationen (HKLM).
-- Simple Audio: weggelassen. Simple Keys: kommt (Rust), im Katalog „bald“.
+- Simple Keys: `C:\Users\fritz\Projects\simple-keys` → `src-tauri\target\release\bundle\nsis\` (Tauri, im Katalog verfügbar).
+- Simple Audio: weggelassen.

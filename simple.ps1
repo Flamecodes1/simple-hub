@@ -11,7 +11,7 @@ Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$HubVersion     = '0.1.10'
+$HubVersion     = '0.2.0'
 $DefaultCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog.json'
 # Betas stehen in einer eigenen Liste – ältere Hubs lesen sie nie (siehe "simple beta").
 $DefaultBetaCatalog = 'https://raw.githubusercontent.com/Flamecodes1/simple-hub/main/catalog-beta.json'
@@ -33,9 +33,9 @@ $DefaultUninstallSilent = @{
     inno = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 }
 $UninstallRoots = @(
-    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
-    'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
-    'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+    @('CurrentUser',  'Software\Microsoft\Windows\CurrentVersion\Uninstall'),
+    @('LocalMachine', 'Software\Microsoft\Windows\CurrentVersion\Uninstall'),
+    @('LocalMachine', 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
 )
 
 # ── Darstellung ──────────────────────────────────────────────────────────────
@@ -45,6 +45,10 @@ $UninstallRoots = @(
 $Fancy       = -not [Console]::IsOutputRedirected
 $Interactive = $Fancy -and -not [Console]::IsInputRedirected
 $Rich        = [bool]($env:WT_SESSION -or $env:TERM_PROGRAM -or $env:SIMPLE_HUB_UNICODE)
+
+$Vt          = $false
+try { $Vt = $Fancy -and [bool]$Host.UI.SupportsVirtualTerminal } catch { }   # Farbcodes (ab Windows 10)
+$Esc         = [string][char]27
 
 function Chr([int]$Code) { [string][char]$Code }
 
@@ -67,6 +71,12 @@ $Spin = if ($Rich) { @(0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0
 function Get-Width { try { [Math]::Max(40, [Console]::WindowWidth) } catch { 80 } }
 
 function Say([string]$Text = '', [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
+
+# Langer Text: bricht im Fenster zwischen den Wörtern um und rückt die nächste Zeile ein. In Dateien bleibt er ganz.
+function Say-Wrap([string]$Text, [string]$Color = 'Gray', [int]$Indent = 2) {
+    $lines = if ($Fancy) { Split-Text $Text ((Get-Width) - 1 - $Indent) 20 } else { @($Text) }
+    foreach ($l in @($lines)) { Say ((' ' * $Indent) + $l) $Color }
+}
 
 # Say-Parts 'Text' Farbe 'Text' Farbe ...  (eine Zeile, mehrere Farben)
 function Say-Parts {
@@ -114,10 +124,11 @@ function Get-Http {
     $script:Http
 }
 
-function Open-Url([string]$Url, [bool]$Stream) {
+function Open-Url([string]$Url, [bool]$Stream, $Task) {
     if (-not (Test-SafeUrl $Url)) { Fail "Unsichere Adresse blockiert: $Url" 'Simple Hub lädt nur über HTTPS.' }
     $mode = if ($Stream) { [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead } else { [System.Net.Http.HttpCompletionOption]::ResponseContentRead }
-    $resp = (Get-Http).GetAsync($Url, $mode).GetAwaiter().GetResult()
+    if (-not $Task) { $Task = (Get-Http).GetAsync($Url, $mode) }   # $Task: läuft schon (siehe Start-Catalog)
+    $resp = $Task.GetAwaiter().GetResult()
     $final = $resp.RequestMessage.RequestUri.AbsoluteUri
     if (-not (Test-SafeUrl $final)) { $resp.Dispose(); Fail 'Umleitung auf eine unsichere Adresse blockiert.' $final }
     if (-not $resp.IsSuccessStatusCode) {
@@ -127,8 +138,8 @@ function Open-Url([string]$Url, [bool]$Stream) {
     $resp
 }
 
-function Get-Text([string]$Url) {
-    $resp = Open-Url $Url $false
+function Get-Text([string]$Url, $Task) {
+    $resp = Open-Url $Url $false $Task
     try { $bytes = $resp.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult() } finally { $resp.Dispose() }
     [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF)
 }
@@ -290,10 +301,18 @@ function Get-CatalogUrl {
 }
 
 $script:Catalog = $null
+$script:CatalogTask = $null
+# Lädt den Katalog schon mal im Hintergrund, während die Startanimation läuft. Geprüft wird er in Get-Catalog.
+function Start-Catalog {
+    $url = Get-CatalogUrl
+    if (-not $script:Catalog -and (Test-SafeUrl $url)) { try { $script:CatalogTask = (Get-Http).GetAsync($url) } catch { $script:CatalogTask = $null } }
+}
+
 function Get-Catalog {
     if ($script:Catalog) { return $script:Catalog }
     $url = Get-CatalogUrl
-    try { $text = Get-Text $url }
+    $task = $script:CatalogTask; $script:CatalogTask = $null
+    try { $text = Get-Text $url $task }
     catch { Fail 'Der App-Katalog ist gerade nicht erreichbar.' ("Internet prüfen und nochmal versuchen.`n" + $url) }
     try { $cat = $text | ConvertFrom-Json } catch { Fail 'Der App-Katalog ist beschädigt.' $url }
     if ($cat.schema -ne 1) { Fail 'Dieser Katalog ist neuer als dein Simple Hub.' 'Simple Hub neu installieren (siehe README).' }
@@ -378,45 +397,99 @@ function Find-App([string]$Query) {
 
 # ── Installiert? ─────────────────────────────────────────────────────────────
 
-function Get-Installed($App) {
-    $type = $App.installer.type
-    if ($type -eq 'zip') {
+# Alle Einträge aus der Programmliste von Windows. Direkt über .NET: rund 25 ms für alles zusammen,
+# mit Get-ChildItem/Get-ItemProperty waren es über 400 ms für jede App.
+function Read-Uninstall {
+    foreach ($r in $UninstallRoots) {
+        $root = $null
+        $hive = if ($r[0] -eq 'CurrentUser') { [Microsoft.Win32.Registry]::CurrentUser } else { [Microsoft.Win32.Registry]::LocalMachine }
+        try { $root = $hive.OpenSubKey($r[1]) } catch { }
+        if (-not $root) { continue }
+        try {
+            foreach ($id in $root.GetSubKeyNames()) {
+                $k = $null
+                try { $k = $root.OpenSubKey($id) } catch { }        # manche Einträge darf man nicht lesen
+                if (-not $k) { continue }
+                try {
+                    $name = [string]$k.GetValue('DisplayName')
+                    if (-not $name) { continue }
+                    [pscustomobject]@{
+                        Name      = $name
+                        Version   = [string]$k.GetValue('DisplayVersion')
+                        Location  = ([string]$k.GetValue('InstallLocation')).Trim('"')
+                        Icon      = [string]$k.GetValue('DisplayIcon')
+                        Kind      = 'registry'
+                        Key       = $id
+                        RegPath   = 'Registry::' + $k.Name
+                        Uninstall = [string]$k.GetValue('UninstallString')
+                        Quiet     = [string]$k.GetValue('QuietUninstallString')
+                        Hive      = if ($r[0] -eq 'CurrentUser') { 'user' } else { 'machine' }
+                    }
+                } finally { $k.Close() }
+            }
+        } finally { $root.Close() }
+    }
+}
+
+# $Entries: Ergebnis von Read-Uninstall, wenn mehrere Apps auf einmal geprüft werden. Ohne wird frisch gelesen.
+function Get-Installed($App, $Entries) {
+    if ($App.installer.type -eq 'zip') {
         $dir = Join-Path $HubHome ('apps\' + $App.id)
         $meta = Read-Json (Join-Path $dir 'simple-hub.json')
-        if ($meta) { return [pscustomobject]@{ Version = [string]$meta.version; Location = $dir; Kind = 'zip'; Key = $null; Uninstall = $null; Quiet = $null; Hive = 'user' } }
+        if ($meta) { return [pscustomobject]@{ Name = [string]$App.name; Version = [string]$meta.version; Location = $dir; Icon = ''; Kind = 'zip'; Key = $null; Uninstall = $null; Quiet = $null; Hive = 'user' } }
         return $null
     }
     # Erkennung: fester Registry-Schlüssel (detect.key) oder exakter Anzeigename (Groß/klein zählt).
     $keyName = if ($App.detect -and $App.detect.key) { [string]$App.detect.key } else { '' }
     $name = if ($App.detect -and $App.detect.displayName) { [string]$App.detect.displayName } else { [string]$App.name }
-    foreach ($root in $UninstallRoots) {
-        if (-not (Test-Path $root)) { continue }
-        foreach ($key in @(Get-ChildItem $root -ErrorAction SilentlyContinue)) {
-            if ($keyName -and $key.PSChildName -ne $keyName) { continue }
-            $p = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
-            if (-not $p -or -not $p.DisplayName) { continue }
-            if (-not $keyName -and $p.DisplayName -cne $name) { continue }
-            return [pscustomobject]@{
-                Version   = [string]$p.DisplayVersion
-                Location  = ([string]$p.InstallLocation).Trim('"')
-                Kind      = 'registry'
-                Key       = $key.PSChildName
-                RegPath   = $key.PSPath
-                Uninstall = [string]$p.UninstallString
-                Quiet     = [string]$p.QuietUninstallString
-                Hive      = if ($root -like 'HKCU*') { 'user' } else { 'machine' }
-            }
+    if ($null -eq $Entries) { $Entries = @(Read-Uninstall) }
+    foreach ($e in $Entries) {
+        if ($keyName) { if ($e.Key -ne $keyName) { continue } } elseif ($e.Name -cne $name) { continue }
+        return $e
+    }
+    $null
+}
+
+function Get-AppState($App, $Entries) {
+    if ($App.status -ne 'available') { return @{ State = 'soon'; Installed = $null } }
+    $inst = Get-Installed $App $Entries
+    if (-not $inst) { return @{ State = 'missing'; Installed = $null } }
+    if ((Compare-Version $App.version $inst.Version) -gt 0) { return @{ State = 'update'; Installed = $inst } }
+    @{ State = 'installed'; Installed = $inst }
+}
+
+# ── Starten ──────────────────────────────────────────────────────────────────
+
+# Womit startet die App? Portable: Startpfad aus dem Katalog. Sonst das Programm, dessen Symbol in der
+# Programmliste steht, und wenn das nicht passt, die Verknüpfung im Startmenü.
+function Get-LaunchPath($App, $Inst) {
+    $in = if ($Inst.Location) { try { [IO.Path]::GetFullPath($Inst.Location).TrimEnd('\') + '\' } catch { '' } } else { '' }
+    $try = if ($Inst.Kind -eq 'zip') { @(if ($App.launch) { $in + $App.launch }) } else { @((([string]$Inst.Icon) -replace ',\s*-?\d+\s*$', '').Trim().Trim('"')) }
+    foreach ($p in $try) {
+        if ($p -notmatch '^[a-zA-Z]:\\.+\.exe$' -or $p -match '\\unins[^\\]*$') { continue }
+        try { $p = [IO.Path]::GetFullPath($p) } catch { continue }
+        if ($in -and -not $p.StartsWith($in, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (Test-Path -LiteralPath $p -PathType Leaf) { return $p }
+    }
+    if ($Inst.Kind -eq 'zip') { return $null }
+    foreach ($menu in 'Programs', 'CommonPrograms') {
+        $dir = [Environment]::GetFolderPath($menu)
+        if (-not $dir) { continue }
+        foreach ($name in @(([string]$App.name).Trim(), $Inst.Name)) {
+            foreach ($p in @((Join-Path $dir ($name + '.lnk')), (Join-Path $dir "$name\$name.lnk"))) { if (Test-Path -LiteralPath $p -PathType Leaf) { return $p } }
         }
     }
     $null
 }
 
-function Get-AppState($App) {
-    if ($App.status -ne 'available') { return @{ State = 'soon'; Installed = $null } }
+function Start-App($App) {
+    $name = ([string]$App.name).Trim()
     $inst = Get-Installed $App
-    if (-not $inst) { return @{ State = 'missing'; Installed = $null } }
-    if ((Compare-Version $App.version $inst.Version) -gt 0) { return @{ State = 'update'; Installed = $inst } }
-    @{ State = 'installed'; Installed = $inst }
+    if (-not $inst) { Fail "$name ist nicht installiert." "Installieren: simple install $($App.id)" }
+    $path = Get-LaunchPath $App $inst
+    if (-not $path) { Fail "Die Startdatei von $name fehlt." "Neu installieren: simple install $($App.id) --force" }
+    try { Start-Process -FilePath $path -WorkingDirectory (Split-Path $path) }
+    catch { Fail "$name wurde nicht gestartet." 'Nochmal versuchen. Braucht die App Admin-Rechte, fragt Windows vorher nach.' }
 }
 
 # ── Prozesse ─────────────────────────────────────────────────────────────────
@@ -667,31 +740,37 @@ function Uninstall-Hub {
 
 # ── Anzeigen ─────────────────────────────────────────────────────────────────
 
-function Write-AppRow($App, $St, [bool]$Picker, [bool]$Selected) {
+# Eine Zeile für "simple list". In einem Fenster wird sie auf die Breite gekürzt, in Dateien nie.
+function Write-AppRow($App, $St, [int]$Index) {
     $status = ''; $sc = 'DarkGray'
     switch ($St.State) {
-        'installed' { $mark = $Sym.On;   $mc = 'Green';    $status = 'installiert' }
-        'update'    { $mark = $Sym.Up;   $mc = 'Cyan';     $status = 'Update {0} {1} {2}' -f $St.Installed.Version, $Sym.Arrow, $App.version; $sc = 'Cyan' }
-        'missing'   { $mark = $Sym.Off;  $mc = 'DarkGray'; if ($App.note) { $status = [string]$App.note; $sc = 'DarkYellow' } }
-        default     { $mark = $Sym.Soon; $mc = 'DarkGray'; $status = 'bald' }
+        'installed' { $mc = 'Green';    $status = 'installiert' }
+        'update'    { $mc = 'Cyan';     $status = 'Update {0} {1} {2}' -f $St.Installed.Version, $Sym.Arrow, $App.version; $sc = 'Cyan' }
+        'missing'   { $mc = 'DarkGray'; if ($App.note) { $status = [string]$App.note; $sc = 'DarkYellow' } }
+        default     { $mc = 'DarkGray'; $status = 'bald' }
     }
-    $nameColor = if ($St.State -eq 'soon') { 'DarkGray' } elseif ($Selected -or -not $Picker) { 'White' } else { 'Gray' }
+    $mark = Get-AppMark $St.State
+    $nameColor = if ($St.State -eq 'soon') { 'DarkGray' } else { 'White' }
     $ver = if ($App.version -and $St.State -ne 'soon') { [string]$App.version } else { '' }
+    $beta = if (Test-BetaApp $App) { '  Beta' } else { '' }
+    $name = ([string]$App.name).Trim().PadRight($script:NameWidth)
+    $id = ([string]$App.id).PadRight($script:IdWidth); $ver = $ver.PadRight(9)
+    if ($Fancy) { $status = Format-Cut $status ((Get-Width) - 5 - $name.Length - $id.Length - $ver.Length - $beta.Length) }
     Write-Host '  ' -NoNewline
-    if ($Picker) { Write-Host ($(if ($Selected) { $Sym.Sel } else { ' ' }) + ' ') -ForegroundColor Cyan -NoNewline }
-    Write-Host ($mark + ' ') -ForegroundColor $mc -NoNewline
-    Write-Host (([string]$App.name).PadRight(18)) -ForegroundColor $nameColor -NoNewline
-    Write-Host (([string]$App.id).PadRight($script:IdWidth)) -ForegroundColor DarkGray -NoNewline
-    Write-Host ($ver.PadRight(9)) -ForegroundColor DarkGray -NoNewline
+    if ($Vt) { Write-Host ((Get-Fg (Get-AppColor $Index)) + $mark + "$Esc[0m ") -NoNewline } else { Write-Host ($mark + ' ') -ForegroundColor $mc -NoNewline }
+    Write-Host $name -ForegroundColor $nameColor -NoNewline
+    Write-Host ($id + $ver) -ForegroundColor DarkGray -NoNewline
     Write-Host $status -ForegroundColor $sc -NoNewline
-    if (Test-BetaApp $App) { Write-Host '  Beta' -ForegroundColor Magenta -NoNewline }
+    if ($beta) { Write-Host $beta -ForegroundColor Magenta -NoNewline }
+    Write-Host ''
 }
 
-# Breite der Kennungs-Spalte (Betas haben längere Kennungen wie "browser-beta")
-$script:IdWidth = 10
-function Set-IdWidth($Apps) {
-    $m = 0; foreach ($a in @($Apps)) { $m = [Math]::Max($m, ([string]$a.id).Length) }
-    $script:IdWidth = [Math]::Max(10, $m + 2)
+# Breite der Spalten für Namen und Kennungen (Betas haben längere Kennungen wie "browser-beta")
+$script:IdWidth = 10; $script:NameWidth = 18
+function Set-ListWidth($Apps) {
+    $m = 0; $n = 0
+    foreach ($a in @($Apps)) { $m = [Math]::Max($m, ([string]$a.id).Length); $n = [Math]::Max($n, ([string]$a.name).Trim().Length) }
+    $script:IdWidth = [Math]::Max(10, $m + 2); $script:NameWidth = [Math]::Max(18, $n + 2)
 }
 
 function Show-HubHint($Cat) {
@@ -704,14 +783,15 @@ function Show-HubHint($Cat) {
 function Show-List {
     $cat = Get-Catalog
     $apps = Get-AllApps
-    Set-IdWidth $apps
+    Set-ListWidth $apps
     Say ''
     $beta = if (Test-BetaOn) { '  ' + $Sym.Dot + '  Beta an' } else { '' }
     Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $Sym.Dot + '  ' + @($cat.apps).Count + ' Apps') DarkGray $beta Magenta
     $hi = Get-Greeting (Get-ProfileName)
     if ($hi) { Say ('  ' + $hi) Gray }
     Say ''
-    foreach ($a in $apps) { Write-AppRow $a (Get-AppState $a) $false $false; Write-Host '' }
+    $entries = @(Read-Uninstall); $i = 0
+    foreach ($a in $apps) { Write-AppRow $a (Get-AppState $a $entries) $i; $i++ }
     Say ''
     Show-HubHint $cat
     Say ('  simple install <app>   simple info <app>   simple help') DarkGray
@@ -723,7 +803,7 @@ function Show-Info($App) {
     $I = $App.installer
     Say ''
     Say ('  ' + $App.name) White
-    if ($App.description) { Say ('  ' + $App.description) }
+    if ($App.description) { Say-Wrap $App.description }
     Say ''
     $rows = New-Object System.Collections.ArrayList
     if ($st.State -eq 'soon') { [void]$rows.Add(@('Status', 'kommt bald')) }
@@ -744,7 +824,7 @@ function Show-Info($App) {
     foreach ($r in $rows) { Say-Parts '  ' Gray ($r[0].PadRight(13)) DarkGray $r[1] Gray }
     Say ''
     $next = if (Test-BetaApp $App) { switch ($st.State) { 'missing' { 'simple beta' } 'update' { 'simple beta' } 'installed' { 'simple beta aus' } default { '' } } }
-            else { switch ($st.State) { 'missing' { "simple install $($App.id)" } 'update' { "simple update $($App.id)" } 'installed' { "simple uninstall $($App.id)" } default { '' } } }
+            else { switch ($st.State) { 'missing' { "simple install $($App.id)" } 'update' { "simple update $($App.id)" } 'installed' { "simple start $($App.id)   simple uninstall $($App.id)" } default { '' } } }
     if ($next) { Say ('  ' + $next) DarkGray; Say '' }
 }
 
@@ -753,8 +833,9 @@ function Show-Help {
     Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $HubVersion) DarkGray
     Say ''
     $rows = @(
-        @('simple', 'Auswahl mit Pfeiltasten'),
+        @('simple', 'Hub öffnen: Apps starten, installieren, aktualisieren'),
         @('simple list', 'alle Apps'),
+        @('simple start <app>', 'App starten'),
         @('simple install <app>', 'laden, prüfen, still installieren'),
         @('simple install <app> --force', 'neu installieren (reparieren)'),
         @('simple update [app]', 'Updates holen (ohne App: alle + Simple Hub)'),
@@ -770,85 +851,432 @@ function Show-Help {
     Say ''
 }
 
-# ── Auswahl mit Pfeiltasten ──────────────────────────────────────────────────
+# ── Oberfläche ───────────────────────────────────────────────────────────────
+# "simple" allein öffnet den Hub als eigene Seite im Fenster (zweiter Bildschirmpuffer): oben der Schriftzug
+# aus der Startanimation, darunter die Apps. Er bleibt offen, bis man ihn mit q schließt.
+# Jede App behält ihre Farbe aus der Animation. Gezeichnet wird mit Farbcodes und festen Zeilen.
 
-function Get-PickerHint([string]$State) {
-    switch ($State) {
-        'missing'   { 'Enter installieren   i Info   q Ende' }
-        'update'    { 'Enter aktualisieren   Entf entfernen   i Info   q Ende' }
-        'installed' { 'Enter Info   Entf entfernen   q Ende' }
-        default     { 'kommt bald   q Ende' }
+$UiText = 0xCCCCCC; $UiDim = 0x8A857C; $UiWarn = 0xE6BC72; $UiGood = 0xA6DDBF; $UiBad = 0xF29C94
+
+function Get-Fg([int]$Rgb) { "$Esc[38;2;$(($Rgb -shr 16) -band 255);$(($Rgb -shr 8) -band 255);$($Rgb -band 255)m" }
+function Get-Bg([int]$Rgb) { "$Esc[48;2;$(($Rgb -shr 16) -band 255);$(($Rgb -shr 8) -band 255);$($Rgb -band 255)m" }
+
+function Format-Cut([string]$Text, [int]$Max) {
+    if ($Max -le 0) { return '' }
+    if ($Text.Length -le $Max) { return $Text }
+    $Text.Substring(0, $Max - 1).TrimEnd() + (Chr 0x2026)
+}
+
+# Text in höchstens $Max Zeilen umbrechen, der Rest wird mit … gekürzt
+function Split-Text([string]$Text, [int]$Width, [int]$Max) {
+    $out = New-Object System.Collections.Generic.List[string]
+    if ($Max -gt 0 -and $Width -gt 0) {
+        $line = ''
+        foreach ($word in @($Text.Trim() -split '\s+')) {
+            if (-not $line) { $line = $word; continue }
+            if ($out.Count -eq $Max - 1 -or $line.Length + 1 + $word.Length -le $Width) { $line += ' ' + $word } else { $out.Add((Format-Cut $line $Width)); $line = $word }
+        }
+        if ($line) { $out.Add((Format-Cut $line $Width)) }
+    }
+    $out.ToArray()
+}
+
+function Get-AppColor([int]$Index) { $IntroPastel[$Index % $IntroPastel.Count] }
+
+# Der erste Halbsatz der Beschreibung reicht für die Liste ("Dateien mit der Clique teilen")
+function Get-ShortText($App) { (([string]$App.description) -split '[.,;:](?:\s|$)|\s[\u2013\-]\s')[0].Trim() }
+
+function Get-AppMark([string]$State) { switch ($State) { 'installed' { $Sym.On } 'update' { $Sym.Up } 'missing' { $Sym.Off } default { $Sym.Soon } } }
+
+# Wartet auf eine Taste. Nicht mit ReadKey allein: das hielte Strg+C fest.
+function Wait-Key {
+    while (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 25 }
+    [Console]::ReadKey($true)
+}
+function Clear-Keys { while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) } }
+
+function Set-HubRow($Ui, [int]$I, $Entries) {
+    $app = $Ui.Apps[$I]; $st = Get-AppState $app $Entries
+    $row = @{ App = $app; State = $st.State; Rgb = Get-AppColor $I; Name = ([string]$app.name).Trim(); Short = Get-ShortText $app; Mark = Get-AppMark $st.State }
+    $row.Ver = if ($st.State -eq 'soon') { '' } elseif ($st.State -eq 'update') { '{0} {1} {2}' -f $st.Installed.Version, $Sym.Arrow, $app.version } else { [string]$app.version }
+    $row.Status = switch ($st.State) { 'installed' { 'installiert' } 'update' { 'Update' } 'missing' { if ((Test-BetaApp $app) -or ([string]$app.note) -match '^Beta') { 'Beta' } else { '' } } default { 'bald' } }
+    $Ui.Rows[$I] = $row
+}
+
+function Set-HubTotals($Ui) {
+    $Ui.NameW = 4; $Ui.VerW = 5; $Ui.StatW = 0; $Ui.Updates = 0
+    foreach ($r in $Ui.Rows) {
+        $Ui.NameW = [Math]::Max($Ui.NameW, $r.Name.Length); $Ui.VerW = [Math]::Max($Ui.VerW, $r.Ver.Length); $Ui.StatW = [Math]::Max($Ui.StatW, $r.Status.Length)
+        if ($r.State -eq 'update') { $Ui.Updates++ }
+    }
+    $Ui.HubNew = [bool]($Ui.Cat.hub -and (Compare-Version $Ui.Cat.hub.version $HubVersion) -gt 0)
+    if ($Ui.HubNew) { $Ui.Updates++ }
+}
+
+# Verteilt die Zeilen. Reicht der Platz nicht: erst Abstände weg, dann der Schriftzug, zuletzt rollt die Liste.
+function Set-HubLayout($Ui) {
+    try { $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch { $w = 80; $h = 24 }
+    $Ui.W = $w; $Ui.H = $h
+    $n = $Ui.Apps.Count; $St = $Ui.St
+    $need = $n + 5                                           # Begrüßung, Apps, Lücke, Beschreibung, Meldung, Tasten
+    $Ui.Word = [bool]($St -and $w -gt $St.Cols -and $St.Top + $St.WordH + $need -le $h)
+    if ($Ui.Word) { $Ui.X = $St.OX; $Ui.BW = $St.WordW; $y = $St.Top + $St.WordH }
+    else { $Ui.X = [Math]::Min(2, [Math]::Max(0, $w - 40)); $Ui.BW = [Math]::Max(12, [Math]::Min(104, $w - 1 - 2 * $Ui.X)); $y = 0 }
+    $Ui.Y0 = $y
+    $spare = $h - $y - $need
+    $gapTop = 0; $gapHead = 0; $desc = 1; $gapList = 1; $msg = 1; $vis = $n
+    if ($spare -gt 0) { $gapHead = 1; $spare-- }
+    if ($spare -gt 0) { $gapTop = 1; $spare-- }
+    if ($spare -gt 0) { $desc++; $spare-- }
+    if ($spare -gt 0) { $desc++; $spare-- }
+    if ($spare -lt 0) { $msg = 0; $spare++ }                 # Meldungen stehen dann auf der Tastenzeile
+    if ($spare -lt 0) { $gapList = 0; $spare++ }
+    if ($spare -lt 0) { $desc = 0; $spare++ }
+    if ($spare -lt 0) { $vis = [Math]::Max(1, $n + $spare) }
+    $Ui.Vis = $vis; $Ui.Desc = $desc
+    $Ui.YHead = $y + $gapTop
+    $Ui.YList = $Ui.YHead + 1 + $gapHead
+    $Ui.YDesc = $Ui.YList + $vis + $gapList
+    $Ui.YMsg = if ($msg) { $Ui.YDesc + $desc } else { -1 }
+    $Ui.YHint = $Ui.YDesc + $desc + $msg
+    Set-HubScroll $Ui
+}
+
+# Neue Fenstergröße: Schriftzug neu berechnen, damit er wieder passt und in der Mitte sitzt.
+function Set-HubWord($Ui) {
+    if ($env:SIMPLE_HUB_NO_INTRO) { return }
+    $size = Get-IntroSize $Ui.W $Ui.H $Ui.Apps.Count; $cols = [Math]::Min($Ui.W - 1, 120)
+    if ($size -lt 0) { $Ui.St = $null }
+    elseif (-not $Ui.St -or $Ui.St.Size -ne $size -or $Ui.St.Cols -ne $cols) { $Ui.St = New-Intro $cols $null $size $Ui.Level $true }
+    $Ui.WordText = $null
+}
+
+function Set-HubScroll($Ui) {
+    $o = $Ui.Off
+    if ($Ui.Sel -lt $o) { $o = $Ui.Sel }
+    if ($Ui.Sel -ge $o + $Ui.Vis) { $o = $Ui.Sel - $Ui.Vis + 1 }
+    $o = [Math]::Max(0, [Math]::Min($o, $Ui.Apps.Count - $Ui.Vis))
+    $moved = $o -ne $Ui.Off; $Ui.Off = $o
+    $moved
+}
+
+function Get-At([int]$Y, [int]$X) { "$Esc[$($Y + 1);$($X + 1)H" }
+
+function Get-HubHead($Ui) {
+    if ($Ui.YHead -ge $Ui.H) { return '' }
+    $max = $Ui.BW - 2
+    $right = if ($Ui.Updates) { '{0} {1} {2}' -f $Sym.Up, $Ui.Updates, $(if ($Ui.Updates -eq 1) { 'Update' } else { 'Updates' }) } else { '' }
+    $ver = if ($Ui.Word) { 'Simple Hub ' + $HubVersion } else { $HubVersion }
+    $left = $Ui.Hello; $title = ''
+    if (-not $Ui.Word) { $title = 'Simple Hub'; if ($left) { $left = '  ' + $Sym.Dot + '  ' + $left } }
+    $room = $max - $title.Length - $(if ($title) { 2 } else { 0 })
+    if ($right.Length + $ver.Length + 5 + $left.Length -gt $room) { $ver = '' }
+    if ($right.Length + 2 + $left.Length -gt $room) { $left = Format-Cut $left ($room - $right.Length - 2) }
+    $sb = (Get-At $Ui.YHead 0) + "$Esc[0m$Esc[2K" + (Get-At $Ui.YHead ($Ui.X + 1))
+    if ($title) {
+        # ohne Schriftzug: kleiner Titel mit dem Verlauf des Punkts
+        $sb += (Get-Fg $IntroLogo[1]) + $Sym.On + ' '
+        for ($i = 0; $i -lt $title.Length; $i++) { $sb += (Get-Fg (Mix-Rgb (Get-LogoColor ($i / ($title.Length - 1.0))) $IntroInk 0.35)) + $title[$i] }
+    }
+    $sb += "$Esc[39m" + $left
+    $gap = '  ' + $Sym.Dot + '  '
+    $tail = $right.Length + $ver.Length + $(if ($right -and $ver) { $gap.Length } else { 0 })
+    $sb += Get-At $Ui.YHead ($Ui.X + 1 + $max - $tail)
+    if ($right) { $sb += (Get-Fg $IntroPastel[3]) + $right }
+    if ($ver) { $sb += (Get-Fg $UiDim) + $(if ($right) { $gap } else { '' }) + $ver }
+    $sb + "$Esc[0m"
+}
+
+function Get-HubRow($Ui, [int]$I) {
+    $r = $Ui.Rows[$I]; $y = $Ui.YList + $I - $Ui.Off
+    if ($I -lt $Ui.Off -or $I -ge $Ui.Off + $Ui.Vis -or $y -ge $Ui.H) { return '' }
+    $v = $Ui.In[$I]; $h = $Ui.Hl[$I] * $v
+    if ($v -le 0) { return (Get-At $y 0) + "$Esc[0m$Esc[2K" }
+    $w = $Ui.BW - 2                                          # ohne die beiden Enden der Markierung
+    $name = $r.Name.PadRight($Ui.NameW); $stat = $r.Status; $ver = $r.Ver.PadLeft($Ui.VerW)
+    # Platz: links Punkt und Name, rechts Stand und Version, dazwischen worum es geht
+    $free = $w - 4 - $Ui.NameW - 1 - $Ui.VerW - 2 - $Ui.StatW
+    if ($free -lt 2) { $ver = $r.Ver; $free = $w - 5 - $Ui.NameW - $ver.Length - 2 - $stat.Length }
+    if ($free -lt 2) { if ($stat) { $ver = '' } ; $free = $w - 5 - $Ui.NameW - $ver.Length - $stat.Length }
+    if ($free -lt 2) { $ver = ''; if ($r.State -ne 'update') { $stat = '' }; $free = $w - 5 - $Ui.NameW - $stat.Length }
+    if ($free -lt 1) { $name = (Format-Cut $r.Name ($w - 6 - $stat.Length)); $free = $w - 5 - $name.Length - $stat.Length }
+    $tail = $stat.Length + $ver.Length + $(if ($stat -and $ver) { 2 } else { 0 })
+    $mid = $w - 5 - $name.Length - $tail
+    $short = ''
+    if ($free -ge 24) { $short = '   ' + (Format-Cut $r.Short ($free - 6)) }
+    $dim = Mix-Rgb $IntroBg (Mix-Rgb $UiDim $UiText (0.5 * $h)) $v
+    $sb = (Get-At $y 0) + "$Esc[0m$Esc[2K" + (Get-At $y $Ui.X)
+    if ($h -gt 0.01) {
+        $back = Mix-Rgb $IntroBg $r.Rgb (0.26 * $h)
+        $sb += (Get-Fg $back) + (Chr 0x2590) + (Get-Bg $back)
+    } else { $sb += ' ' }
+    $sb += ' ' + (Get-Fg (Mix-Rgb $IntroBg $r.Rgb $v)) + $r.Mark + '  '
+    $sb += if ($r.State -eq 'soon') { Get-Fg $dim } elseif ($v -ge 1 -and $h -le 0.01) { "$Esc[39m" } else { Get-Fg (Mix-Rgb $IntroBg (Mix-Rgb $UiText 0xFFFFFF $h) $v) }
+    $sb += $name + (Get-Fg $dim) + $short.PadRight([Math]::Max(0, $mid))
+    if ($stat) { $sb += (Get-Fg $(if ($r.State -eq 'update') { Mix-Rgb $IntroBg $r.Rgb $v } else { $dim })) + $stat + $(if ($ver) { '  ' } else { '' }) }
+    if ($ver) { $sb += (Get-Fg $dim) + $ver }
+    $sb += ' '
+    if ($h -gt 0.01) { $sb += "$Esc[49m" + (Get-Fg $back) + (Chr 0x258C) }
+    $sb + "$Esc[0m"
+}
+
+# Unter der Liste: was die gewählte App kann, ein Hinweis dazu und die Meldung der letzten Aktion
+function Get-HubPanel($Ui) {
+    $r = $Ui.Rows[$Ui.Sel]; $w = $Ui.BW - 4; $x = $Ui.X + 2; $sb = ''
+    $text = [string]$r.App.description; $note = [string]$r.App.note
+    $n = $Ui.Desc
+    $lines = @()
+    if ($n -gt 0) {
+        $noteLines = @(if ($note) { Split-Text $note $w $(if ($n -gt 2) { 1 } else { $n - 1 }) })
+        $lines = @(@(Split-Text $text $w ($n - $noteLines.Count)) | ForEach-Object { , @($_, $UiDim) })
+        foreach ($l in $noteLines) { $lines += , @($l, $UiWarn) }
+    }
+    for ($i = 0; $i -lt $n; $i++) {
+        if ($Ui.YDesc + $i -ge $Ui.H) { break }
+        $sb += (Get-At ($Ui.YDesc + $i) 0) + "$Esc[0m$Esc[2K"
+        if ($i -lt $lines.Count) { $sb += (Get-At ($Ui.YDesc + $i) $x) + (Get-Fg (Mix-Rgb $IntroBg $lines[$i][1] $Ui.Pa)) + $lines[$i][0] }
+    }
+    $sb + "$Esc[0m"
+}
+
+function Get-HubHints($Ui) {
+    if ($Ui.Ask) { return , @(@('j', 'ja, entfernen', 0), @('n', 'nein', 0)) }
+    $s = $Ui.Rows[$Ui.Sel].State
+    $k = @()
+    switch ($s) {
+        'missing'   { $k += , @('Enter', 'installieren', 0) }
+        'update'    { $k += , @('Enter', 'aktualisieren', 0); $k += , @('o', "$(Chr 0xF6)ffnen", 5) }
+        'installed' { $k += , @('Enter', "$(Chr 0xF6)ffnen", 0) }
+    }
+    if ($Ui.Updates) { $k += , @('u', 'alles aktualisieren', 2) }
+    if ($s -eq 'installed' -or $s -eq 'update') { $k += , @('Entf', 'entfernen', 3) }
+    if ($s -ne 'soon') { $k += , @('i', 'Info', 4) }
+    $k += , @('q', 'Ende', 1)
+    , $k
+}
+
+function Get-HubFoot($Ui) {
+    $sb = ''; $x = $Ui.X + 2; $w = $Ui.BW - 4
+    $msg = $Ui.Msg
+    if ($Ui.Ask) { $msg = @('?', $UiWarn, ($Ui.Rows[$Ui.Sel].Name + ' wirklich entfernen?')) }
+    $y = $Ui.YMsg
+    if ($y -lt 0 -and $msg -and -not $Ui.Ask) { $y = $Ui.YHint }
+    if ($y -ge 0 -and $y -lt $Ui.H) {
+        $sb += (Get-At $y 0) + "$Esc[0m$Esc[2K"
+        if ($msg) { $sb += (Get-At $y $x) + (Get-Fg $msg[1]) + $msg[0] + "$Esc[39m " + (Format-Cut $msg[2] ($w - 2)) }
+    }
+    if ($y -ne $Ui.YHint -and $Ui.YHint -lt $Ui.H) {
+        # was nicht passt, fällt weg: das Unwichtigste zuerst
+        $k = Get-HubHints $Ui
+        while ($true) {
+            $len = 3 * ($k.Count - 1); $worst = 0
+            foreach ($q in $k) { $len += $q[0].Length + 1 + $q[1].Length; $worst = [Math]::Max($worst, $q[2]) }
+            if ($len -le $w -or -not $worst) { break }
+            $k = @($k | Where-Object { $_[2] -ne $worst })
+        }
+        $line = ''; $left = $w
+        foreach ($q in $k) {
+            if ($q[0].Length + 1 -ge $left) { break }
+            $t = Format-Cut $q[1] ($left - $q[0].Length - 1); $left -= $q[0].Length + 1 + $t.Length + 3
+            $line += "$Esc[39m" + $q[0] + ' ' + (Get-Fg $UiDim) + $t + '   '
+        }
+        $sb += (Get-At $Ui.YHint 0) + "$Esc[0m$Esc[2K" + (Get-At $Ui.YHint $x) + $line.TrimEnd()
+    }
+    $sb + "$Esc[0m"
+}
+
+function Get-HubMore($Ui) {
+    # rollt die Liste, steht rechts neben ihr, dass es weitergeht
+    if ($Ui.Vis -ge $Ui.Apps.Count) { return '' }
+    $x = [Math]::Min($Ui.W - 2, $Ui.X + $Ui.BW); $sb = ''
+    if ($Ui.Off -gt 0) { $sb += (Get-At $Ui.YList $x) + (Get-Fg $UiDim) + $Sym.Up }
+    if ($Ui.Off + $Ui.Vis -lt $Ui.Apps.Count) { $sb += (Get-At ($Ui.YList + $Ui.Vis - 1) $x) + (Get-Fg $UiDim) + $Sym.Down }
+    $sb + "$Esc[0m"
+}
+
+function Show-HubPage($Ui, [bool]$All) {
+    $sb = New-Object Text.StringBuilder 16384
+    if ($All) {
+        [void]$sb.Append("$Esc[0m$Esc[2J$Esc[H")
+        if ($Ui.Word) {
+            if (-not $Ui.WordText) { $Ui.WordText = Render-Intro $Ui.St $Ui.St.End $true }
+            [void]$sb.Append($Ui.WordText)
+        }
+    }
+    [void]$sb.Append((Get-HubHead $Ui))
+    for ($i = $Ui.Off; $i -lt $Ui.Off + $Ui.Vis; $i++) { [void]$sb.Append((Get-HubRow $Ui $i)) }
+    [void]$sb.Append((Get-HubMore $Ui)).Append((Get-HubPanel $Ui)).Append((Get-HubFoot $Ui))
+    Write-Host $sb.ToString() -NoNewline
+}
+
+# Führt etwas aus, dessen Ausgabe unter dem Schriftzug steht. Danach kommt die Liste zurück.
+function Invoke-HubStep($Ui, [bool]$Pause, [scriptblock]$Do) {
+    # Info ist lang: passt es nicht unter den Schriftzug, nimmt es die ganze Seite
+    $y = if ($Pause -and $Ui.H - $Ui.Y0 -lt 19) { 0 } else { $Ui.Y0 }
+    Write-Host "$Esc[0m$(Get-At $y 0)$Esc[J" -NoNewline
+    $ok = $true
+    try { & $Do | Out-Null }
+    catch { $ok = $false; Clear-Line; $Ui.Bad = Write-Problem $_ }
+    if ($Pause -or -not $ok) { Clear-Keys; Say '  Weiter mit einer Taste' DarkGray; [void](Wait-Key) }
+    else { Start-Sleep -Milliseconds 700 }                  # kurz stehen lassen, damit man das Häkchen sieht
+    Clear-Keys
+    $ok
+}
+
+function Update-HubRows($Ui) {
+    $entries = @(Read-Uninstall)
+    for ($i = 0; $i -lt $Ui.Apps.Count; $i++) { Set-HubRow $Ui $i $entries }
+    Set-HubTotals $Ui
+}
+
+function Invoke-HubUpdateAll($Ui) {
+    if (-not $Ui.Updates) { $Ui.Msg = @($Sym.Ok, $UiGood, 'Alles ist aktuell.'); return }
+    $done = New-Object System.Collections.Generic.List[string]; $bad = New-Object System.Collections.Generic.List[string]
+    $null = Invoke-HubStep $Ui $false {
+        foreach ($r in $Ui.Rows) {
+            if ($r.State -ne 'update') { continue }
+            # klappt eine App nicht, kommen die anderen trotzdem dran
+            try { Install-App $r.App; $done.Add($r.Name + ' ' + $r.App.version) } catch { Clear-Line; $null = Write-Problem $_; $bad.Add($r.Name) }
+        }
+        if ($Ui.HubNew) { try { if (Update-Hub $Ui.Cat) { $Ui.Restart = $true; $done.Add('Simple Hub ' + $Ui.Cat.hub.version) } } catch { Clear-Line; $null = Write-Problem $_; $bad.Add('Simple Hub') } }
+        if ($bad.Count) { Clear-Keys; Say '  Weiter mit einer Taste' DarkGray; [void](Wait-Key) }
+    }
+    foreach ($d in $done) { $Ui.Log.Add(@($Sym.Ok, 'Green', ($d + ' aktualisiert'))) }
+    foreach ($d in $bad) { $Ui.Log.Add(@($Sym.Fail, 'Red', ($d + ' nicht aktualisiert'))) }
+    if ($bad.Count) { $Ui.Msg = @($Sym.Fail, $UiBad, ('Nicht geklappt: ' + ($bad -join ', '))) }
+    else { $Ui.Msg = @($Sym.Ok, $UiGood, $(if ($done.Count -eq 1) { $done[0] + ' ist da.' } else { "$($done.Count) Updates fertig." })) }
+}
+
+function Invoke-HubAction($Ui, [string]$Action) {
+    $row = $Ui.Rows[$Ui.Sel]; $app = $row.App; $name = $row.Name
+    switch ($Action) {
+        'install' {
+            if (Invoke-HubStep $Ui $false { Install-App $app }) {
+                $Ui.Log.Add(@($Sym.Ok, 'Green', "$name $($app.version) $(if ($row.State -eq 'update') { 'aktualisiert' } else { 'installiert' })"))
+                $Ui.Msg = @($Sym.Ok, $UiGood, "$name ist $(if ($row.State -eq 'update') { 'aktualisiert' } else { 'installiert' }). Enter $(Chr 0xF6)ffnet die App.")
+            } else { $Ui.Log.Add(@($Sym.Fail, 'Red', "${name}: $($Ui.Bad)")); $Ui.Msg = @($Sym.Fail, $UiBad, $Ui.Bad) }
+        }
+        'uninstall' {
+            if (Invoke-HubStep $Ui $false { Uninstall-App $app }) {
+                $Ui.Log.Add(@($Sym.Ok, 'Green', "$name entfernt")); $Ui.Msg = @($Sym.Ok, $UiGood, "$name ist entfernt.")
+            } else { $Ui.Log.Add(@($Sym.Fail, 'Red', "${name}: $($Ui.Bad)")); $Ui.Msg = @($Sym.Fail, $UiBad, $Ui.Bad) }
+        }
+        'info'   { $null = Invoke-HubStep $Ui $true { Show-Info $app } }
+        'update' { Invoke-HubUpdateAll $Ui }
+    }
+    if ($Action -ne 'info') { Update-HubRows $Ui }
+    Set-HubLayout $Ui | Out-Null
+    $Ui.Pa = 1.0
+    Show-HubPage $Ui $true
+}
+
+# Die Seite selbst. Gibt $Ui zurück (Log = was passiert ist, Restart = der Hub hat sich selbst aktualisiert).
+function Invoke-Picker($St, [int]$Level) {
+    $apps = Get-AllApps; $n = $apps.Count
+    $Ui = @{ St = $St; Level = $Level; Cat = Get-Catalog; Apps = $apps; Rows = New-Object object[] $n; Hl = New-Object double[] $n; In = New-Object double[] $n; Sel = 0; Off = 0; Pa = 0.0
+             Msg = $null; Ask = $false; Bad = ''; WordText = $null; Restart = $false; Log = New-Object System.Collections.Generic.List[object]; Hello = Get-Greeting (Get-ProfileName) }
+    if (-not $n) { Fail 'Im Katalog steht gerade keine App.' }
+    Update-HubRows $Ui
+    for ($i = 0; $i -lt $n; $i++) { if ($Ui.Rows[$i].State -ne 'soon') { $Ui.Sel = $i; break } }
+    Set-HubLayout $Ui | Out-Null
+    $Ui.Hl[$Ui.Sel] = 1.0
+    Write-Host "$Esc[?25l" -NoNewline
+    Show-HubPage $Ui (-not $Ui.Word)                         # der Schriftzug steht nach der Animation schon da
+    $sw = [Diagnostics.Stopwatch]::StartNew(); $was = 0.0; $start = $true; $sized = -1.0
+    while ($true) {
+        $t = $sw.Elapsed.TotalSeconds; $dt = [Math]::Min(0.05, $t - $was); $was = $t
+        try { $new = [Console]::WindowWidth -ne $Ui.W -or [Console]::WindowHeight -ne $Ui.H } catch { $new = $false }
+        if ($new) { Set-HubLayout $Ui | Out-Null; Show-HubPage $Ui $true; $sized = $t }
+        elseif ($sized -ge 0 -and $t - $sized -gt 0.2) { $sized = -1.0; Set-HubWord $Ui; Set-HubLayout $Ui | Out-Null; Show-HubPage $Ui $true }   # erst wenn das Ziehen vorbei ist
+
+        if ([Console]::KeyAvailable) {
+            $k = [Console]::ReadKey($true); $go = ''; $old = $Ui.Sel; $foot = $false
+            $state = $Ui.Rows[$Ui.Sel].State; $has = $state -eq 'installed' -or $state -eq 'update'
+            if ($Ui.Ask) {
+                $Ui.Ask = $false; $foot = $true
+                if ($k.KeyChar -eq 'j' -or $k.KeyChar -eq 'y') { $go = 'uninstall' }
+            } else {
+                if ($Ui.Msg) { $Ui.Msg = $null; $foot = $true }
+                switch ($k.Key) {
+                    'UpArrow'   { $Ui.Sel = ($Ui.Sel - 1 + $n) % $n }
+                    'K'         { $Ui.Sel = ($Ui.Sel - 1 + $n) % $n }
+                    'DownArrow' { $Ui.Sel = ($Ui.Sel + 1) % $n }
+                    'J'         { $Ui.Sel = ($Ui.Sel + 1) % $n }
+                    'Home'      { $Ui.Sel = 0 }
+                    'End'       { $Ui.Sel = $n - 1 }
+                    'Enter'     { if ($state -eq 'installed') { $go = 'open' } elseif ($state -ne 'soon') { $go = 'install' } }
+                    'O'         { if ($has) { $go = 'open' } }
+                    'I'         { if ($state -ne 'soon') { $go = 'info' } }
+                    'U'         { $go = 'update' }
+                    'Delete'    { if ($has) { $Ui.Ask = $true; $foot = $true } }
+                    'Escape'    { return $Ui }
+                    'Q'         { return $Ui }
+                }
+            }
+            if ($go) {
+                for ($i = 0; $i -lt $n; $i++) { $Ui.In[$i] = 1.0 }; $start = $false
+                if ($go -eq 'open' -or ($go -eq 'update' -and -not $Ui.Updates)) {
+                    # bleibt auf der Seite: nur die Meldung ändert sich
+                    if ($go -eq 'update') { $Ui.Msg = @($Sym.Ok, $UiGood, 'Alles ist aktuell.') }
+                    else {
+                        $name = $Ui.Rows[$Ui.Sel].Name
+                        try { Start-App $Ui.Rows[$Ui.Sel].App; $Ui.Msg = @($Sym.Ok, $UiGood, "$name startet.") }
+                        catch { $Ui.Msg = @($Sym.Fail, $UiBad, (Get-Problem $_)[0]) }
+                    }
+                    Clear-Keys; $foot = $true
+                } else {
+                    Invoke-HubAction $Ui $go
+                    if ($Ui.Restart) { return $Ui }
+                    $was = $sw.Elapsed.TotalSeconds; continue
+                }
+            }
+            if ($Ui.Sel -ne $old) {
+                $Ui.Pa = 0.0; $foot = $true
+                if (Set-HubScroll $Ui) { Show-HubPage $Ui $false }
+            }
+            if ($foot) { Write-Host (Get-HubFoot $Ui) -NoNewline }
+        }
+
+        # ── Bewegung: die Zeilen erscheinen nacheinander, die Markierung blendet zur nächsten App über ──
+        $sb = ''; $busy = $false
+        for ($i = 0; $i -lt $n; $i++) {
+            $goal = if ($i -eq $Ui.Sel) { 1.0 } else { 0.0 }; $h = $Ui.Hl[$i]; $v = $Ui.In[$i]
+            if ($h -ne $goal) { $h = if ($goal) { [Math]::Min(1.0, $h + $dt / 0.09) } else { [Math]::Max(0.0, $h - $dt / 0.16) } }
+            if ($start -and $v -lt 1) { $v = [Math]::Max(0.0, [Math]::Min(1.0, ($t - 0.04 * ($i - $Ui.Off)) / 0.2)) }
+            if ($h -ne $Ui.Hl[$i] -or $v -ne $Ui.In[$i]) { $Ui.Hl[$i] = $h; $Ui.In[$i] = $v; $sb += Get-HubRow $Ui $i }
+            if ($h -ne $goal -or $v -lt 1) { $busy = $true }
+        }
+        if ($Ui.Pa -lt 1) { $Ui.Pa = [Math]::Min(1.0, $Ui.Pa + $dt / 0.14); $sb += Get-HubPanel $Ui; $busy = $true }
+        if ($sb) { Write-Host $sb -NoNewline }
+        if ($busy) { while (($sw.Elapsed.TotalSeconds - $t) -lt 0.016) { [Threading.Thread]::Sleep(0) } } else { $start = $false; Start-Sleep -Milliseconds 20 }
     }
 }
 
-function Invoke-Picker([bool]$AfterIntro) {
-    $cat = Get-Catalog
-    $apps = Get-AllApps
-    Set-IdWidth $apps
-    $n = $apps.Count
-    $states = @{}
-    foreach ($a in $apps) { $states[$a.id] = Get-AppState $a }
-    $sel = 0
-    for ($i = 0; $i -lt $n; $i++) { if ($states[$apps[$i].id].State -ne 'soon') { $sel = $i; break } }
-
-    if (-not $AfterIntro) {
-        Say ''
-        Say-Parts '  ' Gray 'Simple Hub' White ('  ' + $Sym.Dot + '  ' + $Sym.Up + $Sym.Down + ' wählen') DarkGray
-        Say ''
-    }
-    $hi = Get-Greeting (Get-ProfileName)
-    if ($hi) { Say ('  ' + $hi) Gray; Say '' }
-    Show-HubHint $cat
-    $lines = $n + 2
-    for ($i = 0; $i -lt $lines; $i++) { Write-Host '' }
-    $top = [Console]::CursorTop - $lines
-    $width = (Get-Width) - 1
-    $action = $null
-    [Console]::CursorVisible = $false
+function Invoke-Hub {
+    if (-not $Vt) { Confirm-ProfileName; Show-List; return }   # Fenster ohne Farbcodes: einfache Liste
+    $level = Get-IntroLevel                                    # vor dem Wechsel, der zweite Puffer sieht immer modern aus
+    Start-Catalog
+    $Ui = $null
+    Write-Host "$Esc[?1049h$Esc[2J$Esc[H$Esc[?25l" -NoNewline
     try {
-        while (-not $action) {
-            for ($i = 0; $i -lt $n; $i++) {
-                [Console]::SetCursorPosition(0, $top + $i); Write-Host (' ' * $width) -NoNewline
-                [Console]::SetCursorPosition(0, $top + $i)
-                Write-AppRow $apps[$i] $states[$apps[$i].id] $true ($i -eq $sel)
-            }
-            $cur = $states[$apps[$sel].id].State
-            [Console]::SetCursorPosition(0, $top + $n + 1); Write-Host (' ' * $width) -NoNewline
-            [Console]::SetCursorPosition(0, $top + $n + 1); Write-Host ('    ' + (Get-PickerHint $cur)) -ForegroundColor DarkGray -NoNewline
-
-            $k = [Console]::ReadKey($true)
-            switch ($k.Key) {
-                'UpArrow'   { $sel = ($sel - 1 + $n) % $n }
-                'K'         { $sel = ($sel - 1 + $n) % $n }
-                'DownArrow' { $sel = ($sel + 1) % $n }
-                'J'         { $sel = ($sel + 1) % $n }
-                'Home'      { $sel = 0 }
-                'End'       { $sel = $n - 1 }
-                'Enter'     { if ($cur -ne 'soon') { $action = 'enter' } }
-                'I'         { if ($cur -ne 'soon') { $action = 'info' } }
-                'Delete'    { if ($cur -eq 'installed' -or $cur -eq 'update') { $action = 'uninstall' } }
-                'Escape'    { $action = 'quit' }
-                'Q'         { $action = 'quit' }
-            }
+        $St = Show-Intro $false $level (Get-IntroMemory)
+        if ($null -eq (Get-ProfileName)) {
+            Write-Host "$Esc[?25h" -NoNewline
+            Confirm-ProfileName
+            Start-Sleep -Milliseconds 900
+            Write-Host "$Esc[2J$Esc[H" -NoNewline
+            if ($St) { Write-Host (Render-Intro $St $St.End $true) -NoNewline }
         }
+        $Ui = Invoke-Picker $St $level
     } finally {
-        [Console]::SetCursorPosition(0, $top + $lines)
-        [Console]::CursorVisible = $true
+        Write-Host "$Esc[0m$Esc[?25h$Esc[?1049l" -NoNewline
     }
-
-    $app = $apps[$sel]
-    $cur = $states[$app.id].State
-    switch ($action) {
-        'enter' { if ($cur -eq 'missing' -or $cur -eq 'update') { Install-App $app } else { Show-Info $app } }
-        'info'  { Show-Info $app }
-        'uninstall' {
-            Say ''
-            Say-Parts '  ' Gray "$($app.name) entfernen? " White '[j/N] ' DarkGray
-            $answer = [Console]::ReadKey($true)
-            if ($answer.KeyChar -eq 'j' -or $answer.KeyChar -eq 'y') { Uninstall-App $app } else { Say '  Abgebrochen.' DarkGray; Say '' }
-        }
-        default { Say '' }
+    if ($Ui.Log.Count) {
+        Say ''
+        foreach ($l in $Ui.Log) { Say-Parts '  ' Gray ($l[0] + ' ') $l[1] $l[2] Gray }
+        Say ''
     }
+    if ($Ui.Restart) { & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $HubHome 'simple.ps1') }
 }
 
 # ── Startanimation: der Punkt schreibt „Simple Hub“ ──────────────────────────
@@ -856,6 +1284,8 @@ function Invoke-Picker([bool]$AfterIntro) {
 # 1. Der Punkt fällt ins Bild, federt und schreibt „Simple Hub“ in Schreibschrift (ohne i-Punkt).
 # 2. Er springt nach unten und teilt sich: ein kleiner Punkt je App aus dem Katalog, mit Namen.
 # 3. Alle springen zurück und werden zusammen der i-Punkt, ein Schimmer läuft durch die Schrift.
+# Einmal am Tag und nach einem Hub-Update läuft sie ganz (rund 6 s), sonst kurz (rund 1 s): Der Punkt
+# schreibt den Namen schnell und springt direkt auf das i.
 # Nur in Fenstern mit Farbcodes. Jede Taste überspringt. Aus mit: $env:SIMPLE_HUB_NO_INTRO = '1'
 # Gezeichnet wird nur, was sich seit dem letzten Bild geändert hat (sonst zu langsam in PowerShell).
 # Maße: x in Zeichen, y in halben Zeilen – so ist eine Einheit in beide Richtungen gleich groß.
@@ -998,17 +1428,19 @@ function Get-IntroLevel {
     $level
 }
 
-function New-Intro([int]$Cols, [string[]]$Names, [int]$Size, [int]$Level) {
+function New-Intro([int]$Cols, [string[]]$Names, [int]$Size, [int]$Level, [bool]$Short) {
     $word = @($IntroWordSmall, $IntroWordMid, $IntroWordBig)[$Size]
     $St = @{}
-    $St.Cols = $Cols; $St.WordH = $word.H; $St.Top = 2
+    $St.Cols = $Cols; $St.Size = $Size; $St.WordH = $word.H; $St.Top = 2
     $St.Rows = $St.Top + $word.H + 4
     $ox = [int][Math]::Floor(($Cols - $word.W) / 2); $oy = $St.Top
+    $St.OX = $ox; $St.WordW = $word.W; $St.Short = $Short
     $n = $Cols * $St.Rows
 
     # ── Schrift: Form, Schreibzeit und gefüllte Teile je Zelle ──
     $St.G = New-Object string[] $n; $St.Wet = New-Object bool[] $n; $St.At = New-Object double[] $n
     $St.TLand = 0.36; $St.THop = 0.50; $St.TPen = 0.70; $St.TInk = $St.TPen + 1.9
+    if ($Short) { $St.TLand = 0.0; $St.THop = 0.0; $St.TPen = 0.0; $St.TInk = 0.55 }
     # Raster für Ringe: Teile je Zelle (breit x hoch) und das passende Zeichen für jede Kombination
     $St.NX = @(1, 2, 2)[$Level]; $St.NY = @(2, 2, 3)[$Level]
     if ($Level -eq 2) {
@@ -1062,9 +1494,9 @@ function New-Intro([int]$Cols, [string[]]$Names, [int]$Size, [int]$Level) {
     $St.IR = if ($z -gt 1.1) { 2.3 } elseif ($Level -eq 2) { 1.75 } else { 2.1 }      # bei diesen Größen sind die Zeichen am rundesten
 
     # ── Apps: ein kleiner Punkt je App, darunter der Name ──
-    if (-not $Names -or $Names.Count -eq 0) { $Names = @('Simple.', 'Storage', 'Upload', 'AirPlay', 'Keys') }
+    if ($Short) { $Names = @() } elseif (-not $Names -or $Names.Count -eq 0) { $Names = @('Simple.', 'Storage', 'Upload', 'AirPlay', 'Keys') }
     $cnt = $Names.Count; $St.N = $cnt
-    $slot = [Math]::Min(15.0, ($Cols - 4) / [double]$cnt)
+    $slot = [Math]::Min(15.0, ($Cols - 4) / [Math]::Max(1.0, $cnt))
     $maxL = [Math]::Max(3, [int][Math]::Floor($slot) - 2)
     $St.MX = $Cols / 2.0; $St.BY = 2.0 * ($St.Rows - 3) + 1; $St.BR = $St.IR
     $St.SX = New-Object double[] $cnt; $St.SC = New-Object int[] $cnt; $St.LA = New-Object double[] $cnt
@@ -1083,9 +1515,15 @@ function New-Intro([int]$Cols, [string[]]$Names, [int]$Size, [int]$Level) {
     }
     $St.TSplit = $St.TInk + 0.42                               # Sprung nach unten
     $St.TBack = $St.TSplit + 1.45                              # Zeit zum Lesen, dann zurück
-    $St.Gap = [Math]::Min(0.06, 0.35 / $cnt); $St.Fly = 0.46
+    $St.Gap = [Math]::Min(0.06, 0.35 / [Math]::Max(1.0, $cnt)); $St.Fly = 0.46
     $St.TDone = $St.TBack + $St.Gap * ($cnt - 1) + $St.Fly
     $St.End = $St.TDone + 0.85
+    # Wohin springt der Punkt nach dem Schreiben, wie hoch und wie groß? Und wie schnell läuft der Schimmer?
+    $St.JX = $St.MX; $St.JY = $St.BY; $St.JR = $St.R; $St.JH = 9.0; $St.Speed = 125.0
+    if ($Short) {
+        $St.JX = $St.IX; $St.JY = $St.IY; $St.JR = $St.IR; $St.JH = 5.0; $St.Speed = 300.0
+        $St.TSplit = $St.TInk + 0.26; $St.TBack = $St.TSplit; $St.TDone = $St.TSplit; $St.End = $St.TDone + 0.42
+    }
 
     # ── Punkte und Ringe liegen über der Schrift: Zeichen und Farben je Zelle ──
     $St.OG = New-Object string[] $n; $St.OF = New-Object int[] $n; $St.OB = New-Object int[] $n
@@ -1101,7 +1539,8 @@ function Get-IntroShapes($St, [double]$T) {
     $big = $St.R; $pen = $St.RP; $last = $St.PX.Length - 1
     # Ringe: beim Landen, beim Teilen und wenn der i-Punkt fertig ist
     foreach ($q in @(@($St.TLand, $St.FX, $St.FY, 5.0, 0xCFC3F7), @($St.TSplit, $St.MX, $St.BY, 3.5, 0xF9CDB8), @($St.TDone, $St.IX, $St.IY, 6.0, 0xCFC3F7), @(($St.TDone + 0.14), $St.IX, $St.IY, 7.5, 0xBFE6D5))) {
-        $u = ($T - $q[0]) / 0.5
+        if ($St.Short -and $q[1] -ne $St.IX) { continue }         # kurz gibt es nur die Ringe um den i-Punkt
+        $u = ($T - $q[0]) / $(if ($St.Short) { 0.27 } else { 0.5 })   # müssen vor dem Endbild weg sein
         if ($u -le 0 -or $u -ge 1) { continue }
         $e = 1 - [Math]::Pow(1 - $u, 3)
         $out.Add(@($q[1], $q[2], (3.6 + $q[3] * $e), (3.6 + $q[3] * $e), $q[4], (0.7 * (1 - $u)), (0.9 * (1 - 0.5 * $u))))
@@ -1126,14 +1565,14 @@ function Get-IntroShapes($St, [double]$T) {
         foreach ($g in @(@(0.05, 0.2), @(0.025, 0.4), @(0.0, 1.0))) {
             $u = ($T - $g[0] - $St.TInk) / ($St.TSplit - $St.TInk)
             if ($u -lt 0) { continue }
-            $r = $pen + ($big - $pen) * $u; $x0 = $St.PX[$last]; $y0 = $St.PY[$last]
+            $r = $pen + ($St.JR - $pen) * $u; $x0 = $St.PX[$last]; $y0 = $St.PY[$last]
             $e = $u * (0.6 + 0.4 * $u)
-            $out.Add(@(($x0 + ($St.MX - $x0) * $e), ($y0 + ($St.BY - $y0) * $u * $u - 9 * 4 * $u * (1 - $u) * (1 - 0.4 * $u)), ($r * (0.6 + 0.48 * $g[1])), ($r * (0.55 + 0.4 * $g[1])), $(if ($g[0]) { 0xF9CDB8 } else { -1 }), $g[1], 0))
+            $out.Add(@(($x0 + ($St.JX - $x0) * $e), ($y0 + ($St.JY - $y0) * $u * $u - $St.JH * 4 * $u * (1 - $u) * (1 - 0.4 * $u)), ($r * (0.6 + 0.48 * $g[1])), ($r * (0.55 + 0.4 * $g[1])), $(if ($g[0]) { 0xF9CDB8 } else { -1 }), $g[1], 0))
         }
     } else {
         # teilt sich: ein Punkt je App rollt an seinen Platz
         $s = $T - $St.TSplit
-        if ($s -lt 0.16) { $u = $s / 0.16; $out.Add(@($St.MX, $St.BY, ($big * (1 + 0.9 * $u)), ($big * (1 - 0.7 * $u)), -1, 1.0, 0)) }
+        if ($s -lt 0.16 -and -not $St.Short) { $u = $s / 0.16; $out.Add(@($St.MX, $St.BY, ($big * (1 + 0.9 * $u)), ($big * (1 - 0.7 * $u)), -1, 1.0, 0)) }
         $home2 = 0
         for ($k = 0; $k -lt $St.N; $k++) {
             $b = $T - $St.TBack - $St.Gap * $k
@@ -1154,8 +1593,9 @@ function Get-IntroShapes($St, [double]$T) {
             } else { $home2++; $lastHit = $b - $St.Fly }
         }
         # der i-Punkt wächst mit jedem, der ankommt
+        if ($St.Short) { $home2 = 1; $lastHit = $s }
         if ($home2 -gt 0) {
-            $r = $St.IR * [Math]::Sqrt($home2 / [double]$St.N)
+            $r = $St.IR * [Math]::Sqrt($home2 / [Math]::Max(1.0, $St.N))
             $amp = if ($home2 -eq $St.N) { 0.7 } else { 0.35 }
             if ($T -lt $St.End - 0.001) { $r = $r * (1 + $amp * [Math]::Exp(-7 * $lastHit) * [Math]::Cos(14 * $lastHit)) }
             $out.Add(@($St.IX, $St.IY, $r, $r, -1, 1.0, 0))
@@ -1242,7 +1682,7 @@ function Render-Intro($St, [double]$T, [bool]$Full) {
     }
     # ── Schimmer: läuft am Schluss vom i-Punkt nach außen ──
     $wave = -1.0
-    if ($T -ge $St.TDone -and $T -lt $St.End - 0.001) { $wave = ($T - $St.TDone) * 125 }
+    if ($T -ge $St.TDone -and $T -lt $St.End - 0.001) { $wave = ($T - $St.TDone) * $St.Speed }
     if ($wave -ge 0 -or $St.Wave -ge 0) {
         $lo = [Math]::Max(0.0, $(if ($St.Wave -ge 0) { $St.Wave } else { $wave }) - 16); $hi = $(if ($wave -ge 0) { $wave } else { $St.Wave }) + 1
         for ($x = [Math]::Max(0, [int]($St.IX - $hi)); $x -lt $cols -and $x -le $St.IX + $hi; $x++) {
@@ -1305,16 +1745,40 @@ function Render-Intro($St, [double]$T, [bool]$Full) {
     $sb.ToString()
 }
 
-function Show-Intro([bool]$Force) {
+# Was war beim letzten Mal? In config.json steht "intro": "Tag|Hub-Version|Anzahl Apps".
+function Get-IntroMemory {
+    $c = Get-HubConfig; $p = @(([string]$(if ($c) { $c.intro } else { '' })) -split '\|')
+    if ($p.Count -ne 3 -or $p[2] -notmatch '^\d{1,3}$') { return $null }
+    @{ Short = ($p[0] -eq (Get-Date -Format 'yyyy-MM-dd') -and $p[1] -eq $HubVersion); N = [int]$p[2] }
+}
+
+# So groß wie möglich, aber darunter soll die Liste noch Platz haben (Zeilen: siehe Set-HubLayout). -1 = passt nicht.
+function Get-IntroSize([int]$W, [int]$H, [int]$Count) {
+    $big = -1
+    foreach ($q in @(@(2, 108, 30, 15), @(1, 92, 27, 12), @(0, 74, 20, 11))) {      # Größe, Breite, Höhe, Zeilen für die Schrift
+        if ($W -lt $q[1] -or $H -lt $q[2]) { continue }
+        if ($big -lt 0) { $big = $q[0] }
+        if ($q[3] + $Count + 5 -le $H) { return $q[0] }
+    }
+    $big
+}
+
+# $Force: auch wenn sie abgeschaltet ist. $Level: siehe Get-IntroLevel, -1 = selbst nachsehen. $Memory: siehe
+# Get-IntroMemory, ohne läuft sie ganz. Gibt den Zustand zurück (für Render-Intro) oder nichts, wenn sie nicht lief.
+function Show-Intro([bool]$Force, [int]$Level = -1, $Memory = $null) {
     # Läuft in jedem Fenster, das Farbcodes kann (Windows Terminal und das klassische Fenster ab Windows 10)
-    if (($env:SIMPLE_HUB_NO_INTRO -and -not $Force) -or -not $Interactive) { return $false }
-    try { if (-not $Host.UI.SupportsVirtualTerminal) { return $false }; $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch { return $false }
-    if ($w -lt 74 -or $h -lt 20) { return $false }
+    if (($env:SIMPLE_HUB_NO_INTRO -and -not $Force) -or -not $Interactive -or -not $Vt) { return $null }
+    try { $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch { return $null }
+    if ($w -lt 74 -or $h -lt 20) { return $null }
+    if ($Level -lt 0) { $Level = Get-IntroLevel }
     $E = [char]27
+    $short = [bool]($Memory -and $Memory.Short)
     # App-Namen aus dem Katalog (ohne „Simple“ davor); ohne Internet die bekannten Apps
     $names = $null
-    try { $names = @(@((Get-Catalog).apps) | ForEach-Object { ([string]$_.name).Trim() -replace '^Simple\s+', '' }) } catch { $names = $null }
-    $St = New-Intro ([Math]::Min($w - 1, 120)) $names $(if ($w -ge 108 -and $h -ge 30) { 2 } elseif ($w -ge 92 -and $h -ge 27) { 1 } else { 0 }) (Get-IntroLevel)
+    if (-not $short) { try { $names = @(@((Get-Catalog).apps) | ForEach-Object { ([string]$_.name).Trim() -replace '^Simple\s+', '' }) } catch { $names = $null } }
+    $count = if ($short) { $Memory.N } elseif ($names) { $names.Count } else { 6 }
+    $size = Get-IntroSize $w $h $count
+    $St = New-Intro ([Math]::Min($w - 1, 120)) $names $size $Level $short
     $rows = $St.Rows
     $end = $St.End
     [void](Render-Intro $St 0 $false)            # unsichtbar aufwärmen: beim ersten Mal ist PowerShell langsam
@@ -1338,7 +1802,8 @@ function Show-Intro([bool]$Force) {
     } finally {
         Write-Host "$E[0m$E[?25h" -NoNewline
     }
-    $true
+    try { $mark = (Get-Date -Format 'yyyy-MM-dd') + '|' + $HubVersion + '|' + $count; if (-not $short) { Set-HubConfig 'intro' $mark } } catch { }
+    $St
 }
 
 # ── Beta-Befehl ──────────────────────────────────────────────────────────────
@@ -1381,7 +1846,7 @@ function Invoke-Main([string[]]$A) {
     $cmd = if ($A.Count) { $A[0].ToLowerInvariant() } else { '' }
     $rest = if ($A.Count -gt 1) { ($A[1..($A.Count - 1)]) -join ' ' } else { '' }
     switch -Regex ($cmd) {
-        '^$'                          { if ($Interactive) { $shown = Show-Intro $false; Confirm-ProfileName; Invoke-Picker $shown } else { Show-Help }; break }
+        '^$'                          { if ($Interactive) { Invoke-Hub } else { Show-Help }; break }
         '^welcome$'                   { [void](Show-Intro $false); Confirm-ProfileName; break }   # nach der Installation, still
         '^(name|ich)$'                { Invoke-Name $rest; break }
         '^intro$' {
@@ -1389,6 +1854,7 @@ function Invoke-Main([string[]]$A) {
             break
         }
         '^(list|ls)$'                 { Show-List; break }
+        '^(start|open|run)$'          { $app = Find-App $rest; Start-App $app; Say ''; Step $Sym.Ok Green (([string]$app.name).Trim()) 'startet'; Say ''; break }
         '^beta$'                      { Invoke-Beta $rest; break }
         '^(install|add|i)$' {
             $app = Find-App $rest
@@ -1408,7 +1874,8 @@ function Invoke-Main([string[]]$A) {
                 break
             }
             $any = Update-Hub $cat
-            foreach ($app in (Get-AllApps)) { if ((Get-AppState $app).State -eq 'update') { Install-App $app; $any = $true } }
+            $entries = @(Read-Uninstall)
+            foreach ($app in (Get-AllApps)) { if ((Get-AppState $app $entries).State -eq 'update') { Install-App $app; $any = $true } }
             if (-not $any) { Say ''; Step $Sym.Ok Green 'Alles aktuell' ''; Say '' }
             break
         }
@@ -1423,12 +1890,9 @@ function Invoke-Main([string[]]$A) {
     }
 }
 
-try {
-    Invoke-Main $Argv
-    exit 0
-} catch {
-    Clear-Line
-    $ex = $_.Exception
+# Was ist schiefgegangen? Meldung und Hinweis in einfachen Worten.
+function Get-Problem($Err) {
+    $ex = $Err.Exception
     while (($ex -is [System.Management.Automation.MethodInvocationException] -or $ex -is [AggregateException]) -and $ex.InnerException) { $ex = $ex.InnerException }
     $msg = $ex.Message
     $hint = [string]$ex.Data['hint']
@@ -1437,9 +1901,25 @@ try {
         $inner = $ex; while ($inner.InnerException) { $inner = $inner.InnerException }
         $hint = 'Internet prüfen und nochmal versuchen. (' + $inner.Message + ')'
     }
+    @($msg, $hint)
+}
+
+function Write-Problem($Err) {
+    $p = Get-Problem $Err
     Say ''
-    Say-Parts '  ' Gray ($Sym.Fail + ' ') Red $msg Gray
-    if ($hint) { foreach ($l in ($hint -split "`n")) { Say ('    ' + $l.Trim()) DarkGray } }
+    $lines = @(if ($Fancy) { Split-Text $p[0] ((Get-Width) - 5) 20 } else { $p[0] })
+    Say-Parts '  ' Gray ($Sym.Fail + ' ') Red ([string]$lines[0]) Gray
+    for ($i = 1; $i -lt $lines.Count; $i++) { Say ('    ' + $lines[$i]) }
+    if ($p[1]) { foreach ($l in ($p[1] -split "`n")) { Say ('    ' + $l.Trim()) DarkGray } }
     Say ''
+    $p[0]
+}
+
+try {
+    Invoke-Main $Argv
+    exit 0
+} catch {
+    Clear-Line
+    [void](Write-Problem $_)
     exit 1
 }
